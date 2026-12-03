@@ -399,34 +399,34 @@ class Step extends Page
 
     protected function embeddedCourseExitUrl(Authenticatable&FilamentLmsUserInterface $user): string
     {
-        if (! app(ScormProgressService::class)->nonTestContentCompletedByUser($this->course, $user)) {
-            return Dashboard::getUrl();
-        }
+        // A pending test or evaluation only applies once non-test content is finished.
+        // Earned completion stays available when steps are added afterwards.
+        if (app(ScormProgressService::class)->nonTestContentCompletedByUser($this->course, $user)) {
+            $pendingTestStep = $this->course->pendingTestStepFor($user);
 
-        $pendingTestStep = $this->course->pendingTestStepFor($user);
-
-        if ($pendingTestStep !== null) {
-            return static::getUrlForStep($pendingTestStep);
-        }
-
-        $evaluationService = app(CourseEvaluationService::class);
-
-        if ($evaluationService->hasPendingEvaluationForUser($this->course, $user->id)) {
-            $this->course->ensureEvaluationAssigned($user->id);
-
-            $evaluationUrl = $evaluationService->evaluationUrlForPrimaryCourse($this->course);
-
-            if ($evaluationUrl !== null) {
-                return $evaluationUrl;
+            if ($pendingTestStep !== null) {
+                return static::getUrlForStep($pendingTestStep);
             }
 
-            Notification::make()
-                ->title('Evaluation is not available yet')
-                ->body('The linked evaluation course does not have a form step configured. Please contact your administrator.')
-                ->warning()
-                ->send();
+            $evaluationService = app(CourseEvaluationService::class);
 
-            return Dashboard::getUrl();
+            if ($evaluationService->hasPendingEvaluationForUser($this->course, $user->id)) {
+                $this->course->ensureEvaluationAssigned($user->id);
+
+                $evaluationUrl = $evaluationService->evaluationUrlForPrimaryCourse($this->course);
+
+                if ($evaluationUrl !== null) {
+                    return $evaluationUrl;
+                }
+
+                Notification::make()
+                    ->title('Evaluation is not available yet')
+                    ->body('The linked evaluation course does not have a form step configured. Please contact your administrator.')
+                    ->warning()
+                    ->send();
+
+                return Dashboard::getUrl();
+            }
         }
 
         if ($this->course->completionPageAvailableForUser($user->id)) {

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v5.3.4 - 2026-12-03
+
+### What's Changed
+
+* Keep SCORM course steps selected and fix exit course link by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/159
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.3...v5.3.4
+
 ## v5.3.2 - 2026-11-17
 
 ### What's Changed

@@ -11,6 +11,7 @@ use Tapp\FilamentLms\Models\Document;
 use Tapp\FilamentLms\Models\Lesson;
 use Tapp\FilamentLms\Models\ScormRuntime;
 use Tapp\FilamentLms\Models\Step;
+use Tapp\FilamentLms\Models\StepUser;
 use Tapp\FilamentLms\Tests\TestUser;
 
 test('scorm launch succeeds with no bookmark restored when the runtime table is missing', function () {
@@ -63,6 +64,26 @@ test('scorm commit succeeds and persists no bookmark when the runtime table is m
     expect($response->getContent())->toContain('"cmi.core.entry":"ab-initio"')
         ->and($response->getContent())->not->toContain('should-not-save')
         ->and($response->getContent())->not->toContain('slide-9');
+});
+
+test('embedded scorm course progress stays readable when the runtime table is missing', function () {
+    Schema::drop('lms_scorm_runtimes');
+
+    ['user' => $user, 'course' => $course] = resumableScormCourse('missing-table-progress@example.com');
+
+    $this->actingAs($user);
+
+    expect((float) $course->fresh()->completion_percentage)->toEqual(0.0);
+
+    $step = $course->steps()->first();
+
+    StepUser::query()->create([
+        'user_id' => $user->id,
+        'step_id' => $step->id,
+        'completed_at' => now(),
+    ]);
+
+    expect((float) $course->fresh()->completion_percentage)->toEqual(100.0);
 });
 
 test('a scorm commit still saves a bookmark and the next launch restores it', function () {

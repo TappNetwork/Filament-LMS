@@ -386,7 +386,11 @@ final class ScormProgressService
         }
     }
 
-    private function scormRuntimeTableExists(): bool
+    /**
+     * False until the lms_scorm_runtimes migration has run.
+     * Launch, commit, and course progress all skip the table in that window.
+     */
+    public function scormRuntimeTableExists(): bool
     {
         $cached = Cache::get(self::SCORM_RUNTIME_TABLE_CACHE_KEY);
 

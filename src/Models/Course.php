@@ -33,6 +33,7 @@ use Tapp\FilamentLms\Pages\Dashboard;
 use Tapp\FilamentLms\Pages\Step as StepPage;
 use Tapp\FilamentLms\Services\CourseAssignmentNotifier;
 use Tapp\FilamentLms\Services\CourseEvaluationService;
+use Tapp\FilamentLms\Services\ScormProgressService;
 use Tapp\FilamentLms\Support\CertificateBuilder;
 use Tapp\FilamentLms\Support\RiseSuspendData;
 use Tapp\FilamentLms\Traits\HasMediaUrl;
@@ -528,6 +529,10 @@ final class Course extends Model implements HasMedia
      */
     private function embeddedScormPackageFraction(int|string $userId): float
     {
+        if (! app(ScormProgressService::class)->scormRuntimeTableExists()) {
+            return 0;
+        }
+
         $runtime = ScormRuntime::query()
             ->where('course_id', $this->id)
             ->where('user_id', $userId)

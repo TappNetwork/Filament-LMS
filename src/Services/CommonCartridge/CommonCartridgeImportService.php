@@ -229,7 +229,7 @@ final class CommonCartridgeImportService
                 'step_title' => $structure->title,
                 'slide_id' => $structure->slideId,
                 'slide_js_path' => $slideJsPath,
-                'slide_js_exists' => $slideJsPath !== null && is_file($slideJsPath),
+                'slide_js_exists' => is_file($slideJsPath),
                 'slide_data_loaded' => $slideData !== null,
                 'slide_title' => $slideData !== null ? $extractor->getSlideTitle($slideData) : null,
                 'is_assessment' => $isAssessment,

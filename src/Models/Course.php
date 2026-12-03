@@ -33,7 +33,9 @@ use Tapp\FilamentLms\Pages\Dashboard;
 use Tapp\FilamentLms\Pages\Step as StepPage;
 use Tapp\FilamentLms\Services\CourseAssignmentNotifier;
 use Tapp\FilamentLms\Services\CourseEvaluationService;
+use Tapp\FilamentLms\Services\ScormProgressService;
 use Tapp\FilamentLms\Support\CertificateBuilder;
+use Tapp\FilamentLms\Support\RiseSuspendData;
 use Tapp\FilamentLms\Traits\HasMediaUrl;
 use Tapp\FilamentLms\UserGroups\CourseAccessResolver;
 
@@ -468,7 +470,8 @@ final class Course extends Model implements HasMedia
 
         // Each lesson contributes its last non-test step (the SCORM module), and every
         // test step is its own unit so progress stays below 100% until the test is passed.
-        $trackableStepIds = collect();
+        /** @var list<array{id: int|string, test: bool}> $units */
+        $units = [];
 
         foreach ($lessons as $lesson) {
             $steps = $lesson->relationLoaded('steps')
@@ -481,29 +484,77 @@ final class Course extends Model implements HasMedia
                 ->last();
 
             if ($lastContentStep instanceof Step) {
-                $trackableStepIds->push($lastContentStep->id);
+                $units[] = ['id' => $lastContentStep->id, 'test' => false];
             }
 
             foreach ($steps as $step) {
                 if ($step->material_type === 'test') {
-                    $trackableStepIds->push($step->id);
+                    $units[] = ['id' => $step->id, 'test' => true];
                 }
             }
         }
 
-        $trackableStepIds = $trackableStepIds->unique()->values();
-
-        if ($trackableStepIds->isEmpty()) {
+        if ($units === []) {
             return 0;
         }
 
-        $completedCount = StepUser::query()
+        $completedIds = StepUser::query()
             ->where('user_id', $userId)
-            ->whereIn('step_id', $trackableStepIds)
+            ->whereIn('step_id', array_column($units, 'id'))
             ->whereNotNull('completed_at')
-            ->count();
+            ->pluck('step_id');
 
-        return ($completedCount / $trackableStepIds->count()) * 100;
+        $packageFraction = $this->embeddedScormPackageFraction($userId);
+        $earned = 0.0;
+
+        foreach ($units as $unit) {
+            if ($completedIds->contains($unit['id'])) {
+                $earned += 1;
+
+                continue;
+            }
+
+            if (! $unit['test']) {
+                $earned += $packageFraction;
+            }
+        }
+
+        return ($earned / count($units)) * 100;
+    }
+
+    /**
+     * Fraction (0–1) of the embedded SCORM package the learner has finished.
+     * Rise reports this as progress.p inside suspend_data. A passed or completed
+     * status counts as the whole package.
+     */
+    private function embeddedScormPackageFraction(int|string $userId): float
+    {
+        if (! app(ScormProgressService::class)->scormRuntimeTableExists()) {
+            return 0;
+        }
+
+        $runtime = ScormRuntime::query()
+            ->where('course_id', $this->id)
+            ->where('user_id', $userId)
+            ->first();
+
+        if (! $runtime instanceof ScormRuntime) {
+            return 0;
+        }
+
+        $status = mb_strtolower((string) $runtime->lesson_status);
+
+        if (in_array($status, ['completed', 'passed'], true)) {
+            return 1;
+        }
+
+        $percent = RiseSuspendData::progressPercent($runtime->suspend_data);
+
+        if ($percent === null) {
+            return 0;
+        }
+
+        return $percent / 100;
     }
 
     /**

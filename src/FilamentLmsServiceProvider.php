@@ -93,6 +93,7 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
                 'scope_lms_courses_unique_indexes_to_tenant',
                 'add_certificate_template_id_to_lms_courses_table',
                 'drop_award_from_lms_courses_table',
+                'create_lms_scorm_runtimes_table',
             ])
             ->hasCommand(BackfillCourseCompletedAt::class)
             ->hasCommand(BackfillEmbeddedPlayerCourses::class)

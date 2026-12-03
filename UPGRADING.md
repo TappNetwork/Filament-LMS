@@ -1,5 +1,18 @@
 # Upgrading
 
+## SCORM 1.2 bookmarks (`lms_scorm_runtimes`)
+
+Embedded SCORM 1.2 courses now store a bookmark so a learner resumes where they left off. The bookmark lives in a new `lms_scorm_runtimes` table. Publish the migration and run it with this upgrade:
+
+```bash
+php artisan vendor:publish --tag=filament-lms-migrations
+php artisan migrate
+```
+
+If the table is not there yet, launch and commit still succeed. The course runs, and no bookmark is saved or restored until `migrate` has created the table. After that, the next launch can resume.
+
+Apps whose Composer scripts already publish `filament-lms-migrations` still need `php artisan migrate`. Publishing the file does not create the table by itself.
+
 ## Integrated course editor
 
 No migrations and no column changes. Existing course, lesson, step, and material rows render in the new editor as they are, including steps with no material and gaps in `order`.

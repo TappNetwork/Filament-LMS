@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tapp\FilamentLms\Http\Controllers;
 
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
@@ -13,6 +14,7 @@ use Tapp\FilamentLms\Enums\CompletionMode;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Models\Document;
 use Tapp\FilamentLms\Models\Step;
+use Tapp\FilamentLms\Services\ScormProgressService;
 
 final class ScormPackageController extends Controller
 {
@@ -25,7 +27,7 @@ final class ScormPackageController extends Controller
         abort_unless($course !== null, 404);
 
         $user = Auth::user();
-        abort_unless($user !== null && Course::accessibleTo($user)->whereKey($course->id)->exists(), 403);
+        abort_unless($user instanceof Authenticatable && Course::accessibleTo($user)->whereKey($course->id)->exists(), 403);
 
         $packageRoot = $this->resolvePackageRoot($document);
         abort_if($packageRoot === null, 404);
@@ -53,7 +55,7 @@ final class ScormPackageController extends Controller
                 }
 
                 if ($course->completionMode() === CompletionMode::Scorm12) {
-                    $content = $this->injectScorm12EmbeddedBridgesIntoHtml($content, $course, $relativePath);
+                    $content = $this->injectScorm12EmbeddedBridgesIntoHtml($content, $course, $relativePath, $user);
                 }
 
                 // Injected progress bridges change per deploy; never let the browser cache the player HTML.
@@ -74,13 +76,15 @@ final class ScormPackageController extends Controller
         return $this->injectScriptIntoHtml($content, $script);
     }
 
-    private function injectScorm12EmbeddedBridgesIntoHtml(string $content, Course $course, string $relativePath): string
+    private function injectScorm12EmbeddedBridgesIntoHtml(string $content, Course $course, string $relativePath, Authenticatable $user): string
     {
         $commitUrl = route('filament-lms.scorm-commit.store', ['course' => $course]);
+        $cmi = app(ScormProgressService::class)->cmiDataFor($course, $user);
 
         if (! str_contains($content, 'data-lms-scorm-api-bridge')) {
             $apiBridge = view('filament-lms::components.scorm-api-bridge-script', [
                 'commitUrl' => $commitUrl,
+                'cmi' => $cmi,
             ])->render();
             $content = $this->injectScriptIntoHead($content, $apiBridge);
         }

@@ -2,11 +2,16 @@
 (function () {
     const commitUrl = @json($commitUrl);
     const csrfToken = @json(csrf_token());
+    const initialCmi = @json($cmi ?? []);
     const store = {
-        'cmi.core.lesson_status': 'incomplete',
-        'cmi.core.lesson_location': '',
-        'cmi.suspend_data': '',
-        'cmi.core.score.raw': '',
+        'cmi.core.student_id': initialCmi['cmi.core.student_id'] || '',
+        'cmi.core.student_name': initialCmi['cmi.core.student_name'] || '',
+        'cmi.core.lesson_status': initialCmi['cmi.core.lesson_status'] || 'not attempted',
+        'cmi.core.lesson_location': initialCmi['cmi.core.lesson_location'] || '',
+        'cmi.suspend_data': initialCmi['cmi.suspend_data'] || '',
+        'cmi.core.score.raw': initialCmi['cmi.core.score.raw'] || '',
+        'cmi.core.exit': '',
+        'cmi.core.entry': initialCmi['cmi.core.entry'] || 'ab-initio',
     };
     let initialized = false;
 
@@ -16,6 +21,7 @@
             lesson_location: store['cmi.core.lesson_location'] || null,
             suspend_data: store['cmi.suspend_data'] || null,
             score: store['cmi.core.score.raw'] || null,
+            exit: store['cmi.core.exit'] || null,
             ...extra,
         };
 
@@ -71,6 +77,12 @@
     window.API = {
         LMSInitialize: apiMethod('LMSInitialize', function () {
             initialized = true;
+            const status = store['cmi.core.lesson_status'];
+
+            if (! status || status === 'not attempted') {
+                store['cmi.core.lesson_status'] = 'incomplete';
+            }
+
             postCommit({ initialized: true });
             return 'true';
         }),
@@ -85,7 +97,12 @@
             store[element] = String(value ?? '');
             if (element === 'cmi.core.lesson_status') {
                 commitAndMaybeComplete(value);
-            } else if (element === 'cmi.core.lesson_location' || element === 'cmi.suspend_data') {
+            } else if (
+                element === 'cmi.core.lesson_location'
+                || element === 'cmi.suspend_data'
+                || element === 'cmi.core.score.raw'
+                || element === 'cmi.core.exit'
+            ) {
                 postCommit();
             }
             return 'true';

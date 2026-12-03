@@ -9,6 +9,7 @@ use Tapp\FilamentLms\Events\CourseStarted;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Models\Document;
 use Tapp\FilamentLms\Models\Lesson;
+use Tapp\FilamentLms\Models\ScormRuntime;
 use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Models\StepUser;
 use Tapp\FilamentLms\Models\Test;
@@ -936,4 +937,44 @@ test('only launch step is accessible on embedded courses', function () {
 
     expect($user->canAccessStep($launchStep))->toBeTrue();
     expect($user->canAccessStep($otherStep))->toBeFalse();
+});
+
+test('embedded scorm course progress uses the percent stored by the rise player', function () {
+    $user = TestUser::query()->create([
+        'name' => 'Learner User',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-progress@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => 'lms-scorm-packages/'.Str::uuid(),
+        'package_launch_path' => 'index.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 0,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+
+    ScormRuntime::query()->create([
+        'course_id' => $course->id,
+        'user_id' => $user->id,
+        'lesson_status' => 'incomplete',
+        'suspend_data' => '{"v":3,"d":[123,34,112,114,111,103,114,101,115,115,34,58,256,112,266,49,54,125,125]}',
+    ]);
+
+    $this->actingAs($user);
+
+    expect((float) $course->fresh()->completion_percentage)->toEqual(16.0);
 });

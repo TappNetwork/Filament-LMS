@@ -371,6 +371,52 @@ test('failing an embedded scorm test sends the learner back to the launch step a
     expect($page->redirectedTo)->toBe(StepPage::getUrlForStep($testStep));
 });
 
+test('exiting an unfinished embedded scorm course returns to the dashboard instead of the test', function () {
+    $courseData = createEmbeddedScormCourseWithTest('exit-early@example.com');
+    $user = $courseData['user'];
+    $course = $courseData['course'];
+    $testStep = $courseData['testStep'];
+
+    expect($testStep)->not->toBeNull()
+        ->and($course->pendingTestStepFor($user)?->is($testStep))->toBeTrue()
+        ->and(app(ScormProgressService::class)->nonTestContentCompletedByUser($course, $user))->toBeFalse();
+
+    $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    $page->exitCourse();
+
+    expect($page->redirectedTo)->toBe(Dashboard::getUrl());
+});
+
+test('exiting an embedded course keeps the completion page after non-test steps are added', function () {
+    $courseData = createEmbeddedScormCourseWithTest('sticky-exit@example.com', withTest: false);
+    $user = $courseData['user'];
+    $course = $courseData['course'];
+
+    $courseData['launchStep']->complete($user);
+    $courseData['otherStep']->complete($user);
+
+    expect($course->fresh()->completedByUserAt($user->id))->not->toBeNull();
+
+    Step::factory()->create([
+        'lesson_id' => $courseData['lesson']->id,
+        'order' => 3,
+        'name' => 'Added Later',
+        'slug' => 'added-later',
+        'material_type' => null,
+        'material_id' => null,
+    ]);
+
+    $course = $course->fresh();
+
+    expect(app(ScormProgressService::class)->nonTestContentCompletedByUser($course, $user))->toBeFalse()
+        ->and($course->completionPageAvailableForUser($user->id))->toBeTrue();
+
+    $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    $page->exitCourse();
+
+    expect($page->redirectedTo)->toBe(CourseCompleted::getUrl([$course->slug]));
+});
+
 test('an embedded scorm course without a test still exits to the dashboard or completion page', function () {
     $courseData = createEmbeddedScormCourseWithTest('no-test@example.com', withTest: false);
     $user = $courseData['user'];

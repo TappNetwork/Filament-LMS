@@ -69,7 +69,9 @@ final class RiseSuspendData
     }
 
     /**
-     * @param  list<int>  $codes
+     * JSON arrays are not guaranteed to be ints, so each code is checked below.
+     *
+     * @param  list<mixed>  $codes
      */
     private static function lzwUnpack(array $codes): ?string
     {

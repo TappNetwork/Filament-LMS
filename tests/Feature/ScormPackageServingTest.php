@@ -447,6 +447,59 @@ test('embedded scorm parent bridge listens for iframe course completion messages
         ->and($html)->toContain('scorm-course-complete');
 });
 
+test('embedded scorm parent bridge seeds the api from the saved bookmark', function () {
+    config([
+        'filament-lms.user_model' => TestUser::class,
+    ]);
+
+    $user = TestUser::query()->create([
+        'name' => 'Learner User',
+        'email' => 'parent-bridge-resume@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $course = Course::factory()->create([
+        'name' => 'Parent Bridge SCORM Course',
+        'slug' => 'parent-bridge-scorm-course',
+        'is_private' => false,
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+    ]);
+
+    $this->actingAs($user);
+
+    $renderParentBridge = fn (): string => view('filament-lms::components.scorm-api-bridge', [
+        'course' => $course,
+        'commitUrl' => 'https://example.test/scorm-commit',
+    ])->render();
+
+    $freshHtml = $renderParentBridge();
+
+    expect($freshHtml)->toContain('data-lms-scorm-api-bridge')
+        ->and($freshHtml)->toContain('"cmi.core.entry":"ab-initio"')
+        ->and($freshHtml)->toContain('"cmi.core.lesson_location":""')
+        ->and($freshHtml)->toContain('"cmi.suspend_data":""');
+
+    ScormRuntime::query()->create([
+        'course_id' => $course->id,
+        'user_id' => $user->id,
+        'lesson_status' => 'incomplete',
+        'lesson_location' => 'slide-4',
+        'suspend_data' => 'rise-bookmark-4',
+        'score' => '40',
+        'exit_mode' => 'suspend',
+    ]);
+
+    $resumedHtml = $renderParentBridge();
+
+    expect($resumedHtml)->toContain('"cmi.suspend_data":"rise-bookmark-4"')
+        ->and($resumedHtml)->toContain('"cmi.core.lesson_location":"slide-4"')
+        ->and($resumedHtml)->toContain('"cmi.core.score.raw":"40"')
+        ->and($resumedHtml)->toContain('"cmi.core.lesson_status":"incomplete"')
+        ->and($resumedHtml)->toContain('"cmi.core.entry":"resume"')
+        ->and($resumedHtml)->not->toContain('"cmi.core.entry":"ab-initio"');
+});
+
 test('a saved scorm bookmark is returned to the player on the next launch', function () {
     config([
         'filament-lms.user_model' => TestUser::class,

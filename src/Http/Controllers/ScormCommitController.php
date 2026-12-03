@@ -28,6 +28,7 @@ final class ScormCommitController extends Controller
             'lesson_location' => ['nullable', 'string', 'max:255'],
             'suspend_data' => ['nullable', 'string'],
             'score' => ['nullable', 'string', 'max:64'],
+            'exit' => ['nullable', 'string', 'max:32'],
             'html5_complete' => ['nullable', 'boolean'],
             'html5_progress' => ['nullable', 'boolean'],
             'initialized' => ['nullable', 'boolean'],
@@ -64,6 +65,7 @@ final class ScormCommitController extends Controller
             'lesson_location' => $validated['lesson_location'] ?? null,
             'suspend_data' => $validated['suspend_data'] ?? null,
             'score' => $validated['score'] ?? null,
+            'exit' => $validated['exit'] ?? null,
             'html5_progress' => $validated['html5_progress'] ?? false,
         ]);
 

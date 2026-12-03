@@ -371,6 +371,22 @@ test('failing an embedded scorm test sends the learner back to the launch step a
     expect($page->redirectedTo)->toBe(StepPage::getUrlForStep($testStep));
 });
 
+test('exiting an unfinished embedded scorm course returns to the dashboard instead of the test', function () {
+    $courseData = createEmbeddedScormCourseWithTest('exit-early@example.com');
+    $user = $courseData['user'];
+    $course = $courseData['course'];
+    $testStep = $courseData['testStep'];
+
+    expect($testStep)->not->toBeNull()
+        ->and($course->pendingTestStepFor($user)?->is($testStep))->toBeTrue()
+        ->and(app(ScormProgressService::class)->nonTestContentCompletedByUser($course, $user))->toBeFalse();
+
+    $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    $page->exitCourse();
+
+    expect($page->redirectedTo)->toBe(Dashboard::getUrl());
+});
+
 test('an embedded scorm course without a test still exits to the dashboard or completion page', function () {
     $courseData = createEmbeddedScormCourseWithTest('no-test@example.com', withTest: false);
     $user = $courseData['user'];

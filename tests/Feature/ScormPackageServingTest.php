@@ -7,6 +7,7 @@ use Tapp\FilamentLms\Enums\CompletionMode;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Models\Document;
 use Tapp\FilamentLms\Models\Lesson;
+use Tapp\FilamentLms\Models\ScormRuntime;
 use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Services\CommonCartridge\CommonCartridgeImportService;
 use Tapp\FilamentLms\Services\CommonCartridge\ManifestParser;
@@ -444,6 +445,101 @@ test('embedded scorm parent bridge listens for iframe course completion messages
 
     expect($html)->toContain('lms-scorm-course-complete')
         ->and($html)->toContain('scorm-course-complete');
+});
+
+test('a saved scorm bookmark is returned to the player on the next launch', function () {
+    config([
+        'filament-lms.user_model' => TestUser::class,
+    ]);
+
+    $user = TestUser::query()->create([
+        'name' => 'Learner User',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'scorm-resume@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $packageId = (string) Str::uuid();
+    $relativePath = 'lms-scorm-packages/'.$packageId;
+    $packageRoot = storage_path('app/'.$relativePath);
+    if (! is_dir($packageRoot)) {
+        mkdir($packageRoot, 0755, true);
+    }
+    file_put_contents($packageRoot.'/index_lms.html', '<html><head></head><body>Player</body></html>');
+
+    $course = Course::factory()->create([
+        'name' => 'Resumable SCORM Course',
+        'slug' => 'resumable-scorm-course',
+        'is_private' => false,
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $document = Document::query()->create([
+        'name' => 'Home',
+        'package_disk' => 'local',
+        'package_path' => $relativePath,
+        'package_launch_path' => 'index_lms.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $this->postJson(route('filament-lms.scorm-commit.store', ['course' => $course]), [
+        'lesson_status' => 'incomplete',
+        'lesson_location' => 'slide-4',
+        'suspend_data' => 'rise-bookmark-4',
+        'score' => '40',
+        'exit' => 'suspend',
+    ])->assertSuccessful();
+
+    $runtime = ScormRuntime::query()->where('course_id', $course->id)->where('user_id', $user->id)->first();
+
+    expect($runtime)->not->toBeNull()
+        ->and($runtime?->lesson_location)->toBe('slide-4')
+        ->and($runtime?->suspend_data)->toBe('rise-bookmark-4')
+        ->and($runtime?->score)->toBe('40')
+        ->and($runtime?->exit_mode)->toBe('suspend');
+
+    $this->postJson(route('filament-lms.scorm-commit.store', ['course' => $course]), [
+        'lesson_status' => 'incomplete',
+        'lesson_location' => 'slide-5',
+    ])->assertSuccessful();
+
+    expect($runtime?->fresh()?->suspend_data)->toBe('rise-bookmark-4')
+        ->and($runtime?->fresh()?->lesson_location)->toBe('slide-5');
+
+    $this->postJson(route('filament-lms.scorm-commit.store', ['course' => $course]), [
+        'lesson_status' => 'passed',
+        'suspend_data' => 'rise-bookmark-4',
+    ])->assertSuccessful();
+
+    $this->postJson(route('filament-lms.scorm-commit.store', ['course' => $course]), [
+        'lesson_status' => 'incomplete',
+        'lesson_location' => 'slide-5',
+    ])->assertSuccessful();
+
+    expect($runtime?->fresh()?->lesson_status)->toBe('passed');
+
+    $response = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'index_lms.html',
+    ]));
+
+    $response->assertSuccessful();
+    $content = $response->getContent();
+
+    expect($content)->toContain('data-lms-scorm-api-bridge')
+        ->and($content)->toContain('"cmi.suspend_data":"rise-bookmark-4"')
+        ->and($content)->toContain('"cmi.core.lesson_location":"slide-5"')
+        ->and($content)->toContain('"cmi.core.entry":"resume"')
+        ->and($content)->toContain('"cmi.core.lesson_status":"passed"')
+        ->and($content)->toContain('"cmi.core.student_name":"Learner User"');
 });
 
 test('embedded scorm api bridge commits on LMSCommit when lesson status is terminal', function () {

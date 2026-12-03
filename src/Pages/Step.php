@@ -399,6 +399,10 @@ class Step extends Page
 
     protected function embeddedCourseExitUrl(Authenticatable&FilamentLmsUserInterface $user): string
     {
+        if (! app(ScormProgressService::class)->nonTestContentCompletedByUser($this->course, $user)) {
+            return Dashboard::getUrl();
+        }
+
         $pendingTestStep = $this->course->pendingTestStepFor($user);
 
         if ($pendingTestStep !== null) {

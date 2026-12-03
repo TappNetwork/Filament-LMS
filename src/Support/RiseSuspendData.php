@@ -71,6 +71,10 @@ final class RiseSuspendData
     /**
      * JSON arrays are not guaranteed to be ints, so each code is checked below.
      *
+     * Rise's lzwcompress dictionary is JavaScript characters (String.fromCharCode),
+     * and the next symbol is the first character (charAt). Codes 128–255 stored
+     * with chr() are not valid UTF-8, so json_decode drops the course percent.
+     *
      * @param  list<mixed>  $codes
      */
     private static function lzwUnpack(array $codes): ?string
@@ -82,7 +86,7 @@ final class RiseSuspendData
         $dictionary = [];
 
         for ($index = 0; $index < 256; $index++) {
-            $dictionary[$index] = chr($index);
+            $dictionary[$index] = mb_chr($index, 'UTF-8');
         }
 
         $first = $codes[0] ?? null;
@@ -108,18 +112,27 @@ final class RiseSuspendData
             if (isset($dictionary[$code])) {
                 $entry = $dictionary[$code];
             } elseif ($code === $nextCode) {
-                $entry = $previous.$previous[0];
+                $entry = $previous.self::firstCharacter($previous);
             } else {
                 return null;
             }
 
             $output .= $entry;
-            $dictionary[$nextCode] = $previous.$entry[0];
+            $dictionary[$nextCode] = $previous.self::firstCharacter($entry);
             $nextCode++;
             $previous = $entry;
         }
 
         return $output;
+    }
+
+    /**
+     * First JavaScript character of an unpacked phrase. Byte offsets split
+     * code points above 127 and corrupt every later phrase that reuses them.
+     */
+    private static function firstCharacter(string $value): string
+    {
+        return mb_substr($value, 0, 1, 'UTF-8');
     }
 
     /**

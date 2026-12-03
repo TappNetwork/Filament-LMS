@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tapp\FilamentLms\Services;
 
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Tapp\FilamentLms\Enums\CompletionMode;
 use Tapp\FilamentLms\Events\CourseStarted;
 use Tapp\FilamentLms\Models\Course;
@@ -16,6 +18,13 @@ use Tapp\FilamentLms\Models\StepUser;
 
 final class ScormProgressService
 {
+    /**
+     * Cached result of Schema::hasTable('lms_scorm_runtimes').
+     * True is kept until the cache is flushed. False expires quickly so a
+     * migrate starts saving bookmarks without a manual cache clear.
+     */
+    private const SCORM_RUNTIME_TABLE_CACHE_KEY = 'filament-lms.lms_scorm_runtimes_table_exists';
+
     /**
      * @param  array{lesson_status?: string|null, lesson_location?: string|null, suspend_data?: string|null, score?: string|null, exit?: string|null, html5_complete?: bool|null, html5_progress?: bool|null}  $payload
      */
@@ -220,37 +229,15 @@ final class ScormProgressService
      */
     public function rememberRuntime(Course $course, Authenticatable $user, array $payload): void
     {
-        $runtime = ScormRuntime::query()->firstOrNew([
-            'course_id' => $course->id,
-            'user_id' => $user->getAuthIdentifier(),
-        ]);
-
-        $dirty = false;
-
-        $status = $payload['lesson_status'] ?? null;
-        if (is_string($status) && $status !== '' && $this->shouldStoreLessonStatus($runtime->lesson_status, $status)) {
-            $runtime->lesson_status = $status;
-            $dirty = true;
+        if (! $this->scormRuntimeTableExists()) {
+            return;
         }
 
-        foreach ([
-            'lesson_location' => 'lesson_location',
-            'suspend_data' => 'suspend_data',
-            'score' => 'score',
-            'exit' => 'exit_mode',
-        ] as $payloadKey => $column) {
-            $value = $payload[$payloadKey] ?? null;
-
-            if (! is_string($value) || $value === '') {
-                continue;
-            }
-
-            $runtime->setAttribute($column, $value);
-            $dirty = true;
-        }
-
-        if ($dirty) {
-            $runtime->save();
+        try {
+            $this->persistRuntime($course, $user, $payload);
+        } catch (UniqueConstraintViolationException) {
+            // Two first commits can both miss the row and insert the same (course_id, user_id).
+            $this->persistRuntime($course, $user, $payload);
         }
     }
 
@@ -261,10 +248,14 @@ final class ScormProgressService
      */
     public function cmiDataFor(Course $course, Authenticatable $user): array
     {
-        $runtime = ScormRuntime::query()
-            ->where('course_id', $course->id)
-            ->where('user_id', $user->getAuthIdentifier())
-            ->first();
+        $runtime = null;
+
+        if ($this->scormRuntimeTableExists()) {
+            $runtime = ScormRuntime::query()
+                ->where('course_id', $course->id)
+                ->where('user_id', $user->getAuthIdentifier())
+                ->first();
+        }
 
         $store = $runtime instanceof ScormRuntime
             ? $runtime->cmiStore()
@@ -354,6 +345,64 @@ final class ScormProgressService
         }
 
         return true;
+    }
+
+    /**
+     * @param  array{lesson_status?: string|null, lesson_location?: string|null, suspend_data?: string|null, score?: string|null, exit?: string|null}  $payload
+     */
+    private function persistRuntime(Course $course, Authenticatable $user, array $payload): void
+    {
+        $runtime = ScormRuntime::query()->firstOrNew([
+            'course_id' => $course->id,
+            'user_id' => $user->getAuthIdentifier(),
+        ]);
+
+        $dirty = false;
+
+        $status = $payload['lesson_status'] ?? null;
+        if (is_string($status) && $status !== '' && $this->shouldStoreLessonStatus($runtime->lesson_status, $status)) {
+            $runtime->lesson_status = $status;
+            $dirty = true;
+        }
+
+        foreach ([
+            'lesson_location' => 'lesson_location',
+            'suspend_data' => 'suspend_data',
+            'score' => 'score',
+            'exit' => 'exit_mode',
+        ] as $payloadKey => $column) {
+            $value = $payload[$payloadKey] ?? null;
+
+            if (! is_string($value) || $value === '') {
+                continue;
+            }
+
+            $runtime->setAttribute($column, $value);
+            $dirty = true;
+        }
+
+        if ($dirty) {
+            $runtime->save();
+        }
+    }
+
+    private function scormRuntimeTableExists(): bool
+    {
+        $cached = Cache::get(self::SCORM_RUNTIME_TABLE_CACHE_KEY);
+
+        if (is_bool($cached)) {
+            return $cached;
+        }
+
+        $exists = Schema::hasTable('lms_scorm_runtimes');
+
+        if ($exists) {
+            Cache::forever(self::SCORM_RUNTIME_TABLE_CACHE_KEY, true);
+        } else {
+            Cache::put(self::SCORM_RUNTIME_TABLE_CACHE_KEY, false, now()->addMinute());
+        }
+
+        return $exists;
     }
 
     /**

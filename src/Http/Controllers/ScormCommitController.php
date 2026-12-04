@@ -60,7 +60,7 @@ final class ScormCommitController extends Controller
             return response()->json($result, $result['ok'] ? 200 : 422);
         }
 
-        $service->processCommit($course, $user, [
+        $courseComplete = $service->processCommit($course, $user, [
             'lesson_status' => $validated['lesson_status'] ?? null,
             'lesson_location' => $validated['lesson_location'] ?? null,
             'suspend_data' => $validated['suspend_data'] ?? null,
@@ -69,6 +69,9 @@ final class ScormCommitController extends Controller
             'html5_progress' => $validated['html5_progress'] ?? false,
         ]);
 
-        return response()->json(['ok' => true]);
+        return response()->json([
+            'ok' => true,
+            'course_complete' => $courseComplete,
+        ]);
     }
 }

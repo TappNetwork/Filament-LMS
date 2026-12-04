@@ -23,7 +23,13 @@
 
         const data = event.data;
 
-        if (! data || data.type !== 'lms-scorm-course-complete') {
+        if (! data || (data.type !== 'lms-scorm-lessons-ready' && data.type !== 'lms-scorm-course-complete')) {
+            return;
+        }
+
+        if (data.type === 'lms-scorm-lessons-ready') {
+            window.dispatchEvent(new CustomEvent('scorm-lessons-ready'));
+
             return;
         }
 

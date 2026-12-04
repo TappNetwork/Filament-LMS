@@ -27,8 +27,9 @@ final class ScormProgressService
 
     /**
      * @param  array{lesson_status?: string|null, lesson_location?: string|null, suspend_data?: string|null, score?: string|null, exit?: string|null, html5_complete?: bool|null, html5_progress?: bool|null}  $payload
+     * @return bool True when this commit is the one that finishes the Rise lessons. The learner stays on the page; the assessment opens when they continue.
      */
-    public function processCommit(Course $course, Authenticatable $user, array $payload): void
+    public function processCommit(Course $course, Authenticatable $user, array $payload): bool
     {
         $this->recordStarted($course, $user);
         $this->rememberRuntime($course, $user, $payload);
@@ -55,11 +56,77 @@ final class ScormProgressService
                 $course->completedByUserAt($user->getAuthIdentifier()) !== null
                 || $this->courseCompletedByUser($course, $user)
             ) {
-                return;
+                return false;
             }
 
             $this->completeAllEligibleSteps($course, $user);
+
+            return false;
         }
+
+        return $this->finishReadyRiseLessons($course, $user);
+    }
+
+    /**
+     * True once the learner can leave the player for the test: the bookmark has
+     * finished every Rise lesson, or the non-test steps are already complete.
+     */
+    public function embeddedLessonsReady(Course $course, Authenticatable $user): bool
+    {
+        if ($this->nonTestContentCompletedByUser($course, $user)) {
+            return true;
+        }
+
+        if (! $this->scormRuntimeTableExists()) {
+            return false;
+        }
+
+        $runtime = ScormRuntime::query()
+            ->where('course_id', $course->id)
+            ->where('user_id', $user->getAuthIdentifier())
+            ->first();
+
+        return $runtime instanceof ScormRuntime
+            && $course->embeddedRiseContentIsComplete($runtime->suspend_data);
+    }
+
+    /**
+     * Mark the Rise lessons complete when the bookmark says they are finished.
+     * The player stays on the last page; the learner opens the test from Continue.
+     */
+    public function finishReadyRiseLessons(Course $course, Authenticatable $user): bool
+    {
+        return $this->promoteFinishedRiseContent($course, $user);
+    }
+
+    /**
+     * Rise stores each finished lesson in the bookmark and only sets the SCORM
+     * status when its percent changes. On the last screen that percent is already
+     * 100, so the status stays incomplete. The lessons are recorded as finished
+     * here, and the player status is left unchanged so the learner can still read that page.
+     */
+    private function promoteFinishedRiseContent(Course $course, Authenticatable $user): bool
+    {
+        if (! $this->scormRuntimeTableExists() || $this->courseCompletedByUser($course, $user)) {
+            return false;
+        }
+
+        $runtime = ScormRuntime::query()
+            ->where('course_id', $course->id)
+            ->where('user_id', $user->getAuthIdentifier())
+            ->first();
+
+        if (! $runtime instanceof ScormRuntime) {
+            return false;
+        }
+
+        if (! $course->embeddedRiseContentIsComplete($runtime->suspend_data)) {
+            return false;
+        }
+
+        $this->completeAllEligibleSteps($course, $user);
+
+        return true;
     }
 
     /**

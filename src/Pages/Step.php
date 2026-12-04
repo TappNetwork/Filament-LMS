@@ -45,6 +45,8 @@ class Step extends Page
 
     public ?int $evaluationPrimaryCourseId = null;
 
+    public bool $riseLessonsReady = false;
+
     /**
      * @return array<NavigationGroup | NavigationItem>
      */
@@ -165,6 +167,11 @@ class Step extends Page
             return redirect()->to($currentStepUrl);
         }
 
+        if ($this->shouldRegisterScormBridge()) {
+            $this->riseLessonsReady = app(ScormProgressService::class)
+                ->embeddedLessonsReady($this->course, $user);
+        }
+
         $this->registerCourseLayout();
     }
 
@@ -174,16 +181,29 @@ class Step extends Page
 
         if ($this->usesEmbeddedPlayerChrome()) {
             $user = Auth::user();
+            $progressService = app(ScormProgressService::class);
             $evaluationService = app(CourseEvaluationService::class);
             $pendingEvaluation = $user instanceof FilamentLmsUserInterface
                 && $evaluationService->hasPendingEvaluationForUser($this->course, $user->id);
 
+            $lessonsFinished = $user instanceof FilamentLmsUserInterface
+                && (
+                    $this->riseLessonsReady
+                    || $progressService->embeddedLessonsReady($this->course, $user)
+                );
+            $pendingTest = $lessonsFinished
+                ? $this->course->pendingTestStepFor($user)
+                : null;
+
             $exitCourse = Action::make('exitCourse')
-                ->label($pendingEvaluation ? 'Complete Evaluation' : 'Exit Course')
+                ->label(match (true) {
+                    $pendingTest !== null => 'Continue to assessment',
+                    $pendingEvaluation => 'Complete Evaluation',
+                    default => 'Exit Course',
+                })
                 ->color('gray')
                 ->action(fn () => $this->exitCourse());
 
-            $progressService = app(ScormProgressService::class);
             $needsCompletionConfirm = $this->shouldRegisterHtml5Bridge()
                 && $user !== null
                 && ! $progressService->courseCompletedByUser($this->course, $user);
@@ -340,7 +360,24 @@ class Step extends Page
             }
         }
 
+        if ($this->shouldRegisterScormBridge()) {
+            $progressService->finishReadyRiseLessons($this->course, $user);
+
+            if (
+                $this->riseLessonsReady
+                && ! $progressService->nonTestContentCompletedByUser($this->course, $user)
+            ) {
+                $progressService->completeAllEligibleSteps($this->course, $user);
+            }
+        }
+
         $this->redirect($this->embeddedCourseExitUrl($user));
+    }
+
+    #[On('scorm-lessons-ready')]
+    public function scormLessonsReady(): void
+    {
+        $this->riseLessonsReady = true;
     }
 
     #[On('scorm-course-complete')]
@@ -356,7 +393,7 @@ class Step extends Page
         $pendingTestStep = $this->course->pendingTestStepFor($user);
 
         if ($pendingTestStep !== null) {
-            $this->redirect(static::getUrlForStep($pendingTestStep));
+            $this->riseLessonsReady = true;
 
             return;
         }
@@ -399,8 +436,10 @@ class Step extends Page
 
     protected function embeddedCourseExitUrl(Authenticatable&FilamentLmsUserInterface $user): string
     {
-        // A pending test or evaluation only applies once non-test content is finished.
-        // Earned completion stays available when steps are added afterwards.
+        // A pending evaluation only applies once non-test content is finished.
+        // The last lesson stays on screen so it can be read. Continue opens the
+        // test after those lessons are finished. Earned completion stays available
+        // when steps are added afterwards.
         if (app(ScormProgressService::class)->nonTestContentCompletedByUser($this->course, $user)) {
             $pendingTestStep = $this->course->pendingTestStepFor($user);
 

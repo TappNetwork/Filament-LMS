@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tapp\FilamentLms\Http\Controllers;
 
+use DateTimeImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -90,10 +91,7 @@ final class ScormPackageController extends Controller
             $patched = $this->riseCourseProgressScript($realFile);
 
             if ($patched !== null) {
-                $headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0';
-                $headers['Pragma'] = 'no-cache';
-
-                return response($patched, 200, $headers);
+                return $this->cachedRiseProgressResponse($request, $patched);
             }
         }
 
@@ -198,12 +196,20 @@ final class ScormPackageController extends Controller
      * Current Rise builds keep the sidebar at 0% until a lesson is fully complete,
      * and only then write the course percent. Count in-progress lesson percents
      * the same way, including on the next launch.
+     *
+     * The patch is the same for every learner until the package file changes.
+     * Cache it in the worker, and let the browser revalidate with an ETag so a
+     * later launch does not download the bundle again.
+     *
+     * @return array{body: string, etag: string, lastModified: int}|null
      */
-    private function riseCourseProgressScript(string $realFile): ?string
+    private function riseCourseProgressScript(string $realFile): ?array
     {
+        /** @var array<string, array{body: string, etag: string, lastModified: int}|null> $cache */
         static $cache = [];
 
-        $key = $realFile.'|'.filemtime($realFile);
+        $mtime = filemtime($realFile);
+        $key = $realFile.'|'.(is_int($mtime) ? $mtime : 0);
 
         if (array_key_exists($key, $cache)) {
             return $cache[$key];
@@ -227,7 +233,35 @@ final class ScormPackageController extends Controller
             return $cache[$key] = null;
         }
 
-        return $cache[$key] = $patched;
+        return $cache[$key] = [
+            'body' => $patched,
+            'etag' => hash('xxh128', $patched),
+            'lastModified' => is_int($mtime) ? $mtime : 0,
+        ];
+    }
+
+    /**
+     * @param  array{body: string, etag: string, lastModified: int}  $patched
+     */
+    private function cachedRiseProgressResponse(Request $request, array $patched): Response
+    {
+        $response = response($patched['body'], 200, $this->headersForMimeType('application/javascript'));
+        $response->setEtag($patched['etag']);
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('max-age', '0');
+        $response->headers->addCacheControlDirective('must-revalidate');
+
+        if ($patched['lastModified'] > 0) {
+            $lastModified = DateTimeImmutable::createFromFormat('U', (string) $patched['lastModified']);
+
+            if ($lastModified instanceof DateTimeImmutable) {
+                $response->setLastModified($lastModified);
+            }
+        }
+
+        $response->isNotModified($request);
+
+        return $response;
     }
 
     private function isRiseAiScenarioStubPath(string $relativePath): bool

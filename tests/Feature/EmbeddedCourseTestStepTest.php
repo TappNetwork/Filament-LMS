@@ -10,7 +10,9 @@ use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use ReflectionMethod;
+use ReflectionProperty;
 use Tapp\FilamentFormBuilder\Models\FilamentForm;
 use Tapp\FilamentFormBuilder\Models\FilamentFormField;
 use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
@@ -225,6 +227,13 @@ function embeddedTestEntry(FilamentForm $form, EmbeddedCourseLmsUser $user, stri
     ]);
 }
 
+function reportScormLessonCompleted(Course $course): void
+{
+    test()->postJson(route('filament-lms.scorm-commit.store', ['course' => $course]), [
+        'lesson_status' => 'completed',
+    ])->assertSuccessful();
+}
+
 function mountCapturingStep(Course $course, Lesson $lesson, Step $step, EmbeddedCourseLmsUser $user): CapturingStepPage
 {
     test()->actingAs($user);
@@ -314,6 +323,7 @@ test('scorm completion redirects to the pending test and a passing score complet
         ->and($form)->not->toBeNull();
 
     $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    reportScormLessonCompleted($course);
     $page->scormCourseComplete();
 
     expect($page->redirectedTo)->toBeNull()
@@ -472,6 +482,7 @@ test('an embedded scorm course without a test still exits to the dashboard or co
         ->and($page->mountedActionNames)->toBe([]);
 
     $page->redirectedTo = null;
+    reportScormLessonCompleted($course);
     $page->scormCourseComplete();
 
     expect($page->redirectedTo)->toBeNull()
@@ -481,6 +492,71 @@ test('an embedded scorm course without a test still exits to the dashboard or co
 
     expect($page->redirectedTo)->toBe(CourseCompleted::getUrl([$course->slug]))
         ->and($course->fresh()->completedByUserAt($user->id))->not->toBeNull();
+});
+
+test('exit and the player events do not finish an embedded course the server has not recorded', function () {
+    $courseData = createEmbeddedScormCourseWithTest('spoof-ready@example.com', withTest: false);
+    $user = $courseData['user'];
+    $course = $courseData['course'];
+
+    $locked = (new ReflectionProperty(StepPage::class, 'riseLessonsReady'))->getAttributes(Locked::class);
+
+    expect($locked)->not->toBeEmpty();
+
+    $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    $page->riseLessonsReady = true;
+    $page->exitCourse();
+
+    expect($page->redirectedTo)->toBe(Dashboard::getUrl())
+        ->and($course->fresh()->completedByUserAt($user->id))->toBeNull();
+
+    $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    $page->scormLessonsReady();
+    $page->scormCourseComplete();
+    $page->exitCourse();
+
+    expect($page->riseLessonsReady)->toBeFalse()
+        ->and($page->mountedActionNames)->toBe([])
+        ->and($page->redirectedTo)->toBe(Dashboard::getUrl())
+        ->and(app(ScormProgressService::class)->nonTestContentCompletedByUser($course->fresh(), $user))->toBeFalse();
+});
+
+test('a completed scorm course with an evaluation and no test opens the evaluation', function () {
+    config(['filament-lms.evaluations.enabled' => true]);
+
+    $courseData = createEmbeddedScormCourseWithTest('evaluation-only@example.com', withTest: false);
+    $user = $courseData['user'];
+    $course = $courseData['course'];
+
+    $evaluationCourse = Course::factory()->create([
+        'is_private' => true,
+        'slug' => 'evaluation-only-course',
+    ]);
+    $evaluationLesson = Lesson::factory()->create([
+        'course_id' => $evaluationCourse->id,
+        'slug' => 'evaluation-only-lesson',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $evaluationLesson->id,
+        'slug' => 'evaluation-only-form',
+        'material_type' => null,
+        'material_id' => null,
+    ]);
+
+    $course->update(['evaluation_course_id' => $evaluationCourse->id]);
+    $course = $course->fresh();
+
+    $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    $page->scormCourseComplete();
+
+    expect($page->mountedActionNames)->toBe([]);
+
+    reportScormLessonCompleted($course);
+    $page->scormCourseComplete();
+
+    expect($page->redirectedTo)->toBeNull()
+        ->and($page->mountedActionNames)->toBe(['evaluationPrompt'])
+        ->and(headerActionLabels($page))->toContain('Complete Evaluation');
 });
 
 test('an embedded scorm course shows the test before the evaluation', function () {
@@ -514,6 +590,7 @@ test('an embedded scorm course shows the test before the evaluation', function (
     $course = $course->fresh();
 
     $page = mountCapturingStep($course, $courseData['lesson'], $courseData['launchStep'], $user);
+    reportScormLessonCompleted($course);
     $page->scormCourseComplete();
 
     expect($page->redirectedTo)->toBeNull()

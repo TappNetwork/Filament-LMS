@@ -13,6 +13,7 @@ use Filament\Support\Enums\Width;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use LogicException;
 use Tapp\FilamentLms\Concerns\CourseLayout;
@@ -45,6 +46,7 @@ class Step extends Page
 
     public ?int $evaluationPrimaryCourseId = null;
 
+    #[Locked]
     public bool $riseLessonsReady = false;
 
     /**
@@ -362,13 +364,6 @@ class Step extends Page
 
         if ($this->shouldRegisterScormBridge()) {
             $progressService->finishReadyRiseLessons($this->course, $user);
-
-            if (
-                $this->riseLessonsReady
-                && ! $progressService->nonTestContentCompletedByUser($this->course, $user)
-            ) {
-                $progressService->completeAllEligibleSteps($this->course, $user);
-            }
         }
 
         $this->redirect($this->embeddedCourseExitUrl($user));
@@ -377,6 +372,15 @@ class Step extends Page
     #[On('scorm-lessons-ready')]
     public function scormLessonsReady(): void
     {
+        $user = Auth::user();
+        if (! $user instanceof FilamentLmsUserInterface) {
+            return;
+        }
+
+        if (! app(ScormProgressService::class)->embeddedLessonsReady($this->course, $user)) {
+            return;
+        }
+
         $this->riseLessonsReady = true;
     }
 
@@ -388,7 +392,11 @@ class Step extends Page
             return;
         }
 
-        app(ScormProgressService::class)->completeAllEligibleSteps($this->course, $user);
+        $progressService = app(ScormProgressService::class);
+
+        if (! $progressService->nonTestContentCompletedByUser($this->course, $user)) {
+            return;
+        }
 
         $pendingTestStep = $this->course->pendingTestStepFor($user);
 

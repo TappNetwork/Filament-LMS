@@ -75,8 +75,16 @@
     function maybeDispatchCourseComplete(status) {
         const normalized = String(status ?? '').toLowerCase();
 
-        if (normalized === 'completed' || normalized === 'passed') {
-            notifyLessonsReady();
+        if (normalized !== 'completed' && normalized !== 'passed') {
+            return;
+        }
+
+        const origin = window.location.origin;
+
+        if (window.parent !== window) {
+            window.parent.postMessage({ type: 'lms-scorm-course-complete' }, origin);
+        } else {
+            window.dispatchEvent(new CustomEvent('scorm-course-complete'));
         }
     }
 

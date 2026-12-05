@@ -836,6 +836,20 @@ test('rise bundles report in progress lessons in the course percent', function (
         ->and($body)->toContain('if(!(i||o))return t')
         ->and($body)->toContain('const a=Zx(o)')
         ->and($body)->not->toContain('filter(r=>r.isComplete).length');
+
+    $etag = $script->headers->get('ETag');
+    $cacheControl = (string) $script->headers->get('Cache-Control');
+
+    expect($etag)->not->toBeEmpty()
+        ->and($cacheControl)->toContain('must-revalidate')
+        ->and($cacheControl)->not->toContain('no-store');
+
+    $this->withHeaders(['If-None-Match' => $etag])
+        ->get(route('filament-lms.scorm-package.show', [
+            'document' => $document->id,
+            'entry' => 'scormcontent/lib/rise/player.js',
+        ]))
+        ->assertNotModified();
 });
 
 test('embedded scorm api bridge commits on LMSCommit when lesson status is terminal', function () {
@@ -844,5 +858,7 @@ test('embedded scorm api bridge commits on LMSCommit when lesson status is termi
     ])->render();
 
     expect($html)->toContain("normalizedStatus === 'completed' || normalizedStatus === 'passed'")
-        ->and($html)->toContain('payload?.course_complete');
+        ->and($html)->toContain('payload?.course_complete')
+        ->and($html)->toContain("postMessage({ type: 'lms-scorm-course-complete' }, origin)")
+        ->and($html)->toContain("new CustomEvent('scorm-course-complete')");
 });

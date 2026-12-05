@@ -396,12 +396,12 @@ final class RiseSuspendData
             $code = self::lzReadBits($data, $resetValue, $getNextValue, $numBits);
 
             if ($code === 0) {
-                $dictionary[$dictSize] = self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 8)) ?? '';
+                $dictionary[$dictSize] = self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 8));
                 $dictSize++;
                 $code = $dictSize - 1;
                 $enlargeIn--;
             } elseif ($code === 1) {
-                $dictionary[$dictSize] = self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 16)) ?? '';
+                $dictionary[$dictSize] = self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 16));
                 $dictSize++;
                 $code = $dictSize - 1;
                 $enlargeIn--;
@@ -462,10 +462,8 @@ final class RiseSuspendData
         return $bits;
     }
 
-    private static function characterFromCode(int $code): ?string
+    private static function characterFromCode(int $code): string
     {
-        $character = mb_chr($code, 'UTF-8');
-
-        return is_string($character) && $character !== '' ? $character : null;
+        return mb_chr($code, 'UTF-8');
     }
 }

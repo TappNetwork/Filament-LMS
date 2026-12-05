@@ -524,8 +524,9 @@ final class Course extends Model implements HasMedia
 
     /**
      * Fraction (0–1) of the embedded SCORM package the learner has finished.
-     * Rise reports this as progress.p inside suspend_data. A passed or completed
-     * status counts as the whole package.
+     * Rise reports this inside suspend_data as progress.p, progress.percentComplete,
+     * or the per-lesson percent at progress.lessons[index].p.
+     * A passed or completed status counts as the whole package.
      */
     private function embeddedScormPackageFraction(int|string $userId): float
     {
@@ -548,13 +549,72 @@ final class Course extends Model implements HasMedia
             return 1;
         }
 
-        $percent = RiseSuspendData::progressPercent($runtime->suspend_data);
+        $percent = RiseSuspendData::progressPercent(
+            $runtime->suspend_data,
+            $this->riseTrackedLessonCount(),
+        );
 
         if ($percent === null) {
             return 0;
         }
 
         return $percent / 100;
+    }
+
+    /**
+     * True when the bookmark has finished every block, slide, and quiz in the package.
+     * Rise can leave the SCORM status incomplete on the last screen, because its
+     * finish call only runs when the displayed percent changes.
+     */
+    public function embeddedRiseContentIsComplete(?string $suspendData): bool
+    {
+        $lessonCount = $this->riseTrackedLessonCount();
+
+        if ($lessonCount === null || $lessonCount < 1) {
+            return false;
+        }
+
+        $completed = RiseSuspendData::completedLessonCount($suspendData);
+
+        return $completed !== null && $completed >= $lessonCount;
+    }
+
+    /**
+     * Block, slide, and quiz lessons in the embedded Rise package.
+     * Cached for the request so course cards do not re-read the package.
+     */
+    private function riseTrackedLessonCount(): ?int
+    {
+        $step = $this->launchStep();
+        $document = $step?->material;
+
+        if (! $document instanceof Document) {
+            return null;
+        }
+
+        $root = $document->scormPackageRoot();
+
+        if ($root === null) {
+            return null;
+        }
+
+        $runtimeData = $root.'/scormcontent/runtime-data.js';
+
+        if (! is_file($runtimeData)) {
+            return null;
+        }
+
+        static $counts = [];
+        $key = $runtimeData.'|'.filemtime($runtimeData);
+
+        if (! array_key_exists($key, $counts)) {
+            $contents = file_get_contents($runtimeData);
+            $counts[$key] = is_string($contents)
+                ? RiseSuspendData::trackedLessonCountFromRuntimeData($contents)
+                : null;
+        }
+
+        return $counts[$key];
     }
 
     /**

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 use Tapp\FilamentLms\Database\Factories\DocumentFactory;
@@ -68,6 +69,24 @@ class Document extends Model implements HasMedia
     public function getScormLaunchPath(): string
     {
         return $this->package_launch_path ?: 'index_lms.html';
+    }
+
+    public function scormPackageRoot(): ?string
+    {
+        if (! $this->hasScormPackage()) {
+            return null;
+        }
+
+        $disk = $this->package_disk ?: (string) config('filament-lms.common_cartridge_import.storage_disk', 'local');
+        $configuredRoot = Storage::disk($disk)->path((string) $this->package_path);
+
+        if (is_dir($configuredRoot)) {
+            return $configuredRoot;
+        }
+
+        $legacyRoot = storage_path('app/'.$this->package_path);
+
+        return is_dir($legacyRoot) ? $legacyRoot : null;
     }
 
     public function getPreviewImageUrl(): ?string

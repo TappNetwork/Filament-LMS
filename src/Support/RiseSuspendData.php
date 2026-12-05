@@ -9,12 +9,20 @@ use stdClass;
 /**
  * Reads the course percent Articulate Rise stores in SCORM suspend_data.
  *
- * Rise writes {"v":3,"d":[...lzw...]} and keeps the sidebar percent at progress.p.
- * SCORM 1.2 has no progress field, so the course card and top bar read it from here.
+ * Older Rise packages write {"v":3,"d":[...lzw...]} and keep the sidebar percent at progress.p.
+ * Current packages write {"v":4,"d":"<lz-string>"}. Some keep progress.percentComplete.
+ * Others store each lesson's percent at progress.lessons[index].p and leave the course
+ * percent at 0 until a whole lesson is finished. SCORM 1.2 has no progress field, so the
+ * course card and top bar read it from here.
  */
 final class RiseSuspendData
 {
-    public static function progressPercent(?string $suspendData): ?float
+    private const LZ_URI_KEY = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$';
+
+    /**
+     * @param  int|null  $lessonCount  Block, slide, and quiz lessons in the package. Visited-lesson percents are divided by this so an in-progress first lesson does not count as the whole course.
+     */
+    public static function progressPercent(?string $suspendData, ?int $lessonCount = null): ?float
     {
         $payload = self::payload($suspendData);
 
@@ -23,13 +31,108 @@ final class RiseSuspendData
         }
 
         $progress = $payload['progress'] ?? null;
-        $percent = is_array($progress) ? ($progress['p'] ?? null) : null;
+        $coursePercent = is_array($progress)
+            ? ($progress['percentComplete'] ?? $progress['p'] ?? null)
+            : null;
+        $coursePercent = is_numeric($coursePercent)
+            ? max(0, min(100, (float) $coursePercent))
+            : null;
 
-        if (! is_numeric($percent)) {
+        $partialPercent = is_array($progress)
+            ? self::partialLessonPercent($progress['lessons'] ?? null, $lessonCount)
+            : null;
+
+        if ($coursePercent === null) {
+            $coursePercent = $partialPercent ?? (is_array($progress)
+                ? self::completedLessonPercent($progress['lessons'] ?? null)
+                : null);
+        } elseif ($partialPercent !== null) {
+            $coursePercent = max($coursePercent, $partialPercent);
+        }
+
+        if ($coursePercent === null) {
             return null;
         }
 
-        return max(0, min(100, (float) $percent));
+        return max(0, min(100, $coursePercent));
+    }
+
+    /**
+     * Lessons Rise counts toward the sidebar percent: blocks, slides, and quizzes.
+     * Section headings are not lessons.
+     */
+    public static function trackedLessonCountFromRuntimeData(string $runtimeDataJs): ?int
+    {
+        $prefix = '__jsonp("runtime-data.js","';
+        $start = strpos($runtimeDataJs, $prefix);
+
+        if ($start === false) {
+            return null;
+        }
+
+        $start += strlen($prefix);
+        $end = strpos($runtimeDataJs, '"', $start);
+
+        if ($end === false || $end <= $start) {
+            return null;
+        }
+
+        $json = base64_decode(substr($runtimeDataJs, $start, $end - $start), true);
+
+        if (! is_string($json)) {
+            return null;
+        }
+
+        $data = json_decode($json, true);
+        $lessons = is_array($data) ? ($data['course']['lessons'] ?? null) : null;
+
+        if (! is_array($lessons)) {
+            return null;
+        }
+
+        $count = 0;
+
+        foreach ($lessons as $lesson) {
+            if (! is_array($lesson)) {
+                continue;
+            }
+
+            if (in_array($lesson['type'] ?? null, ['blocks', 'slide', 'quiz'], true)) {
+                $count++;
+            }
+        }
+
+        return $count > 0 ? $count : null;
+    }
+
+    /**
+     * Lessons the bookmark marks finished. Incomplete lessons stay in the
+     * bookmark, so this can be lower than the number of lessons stored.
+     */
+    public static function completedLessonCount(?string $suspendData): ?int
+    {
+        $payload = self::payload($suspendData);
+        $lessons = is_array($payload) ? ($payload['progress']['lessons'] ?? null) : null;
+
+        if (! is_array($lessons) || $lessons === []) {
+            return null;
+        }
+
+        $completed = 0;
+
+        foreach ($lessons as $lesson) {
+            if (! is_array($lesson)) {
+                continue;
+            }
+
+            $isComplete = $lesson['isComplete'] ?? $lesson['c'] ?? null;
+
+            if ($isComplete === true || $isComplete === 1 || $isComplete === '1') {
+                $completed++;
+            }
+        }
+
+        return $completed;
     }
 
     /**
@@ -43,11 +146,17 @@ final class RiseSuspendData
 
         $decoded = json_decode($suspendData);
 
-        if (! $decoded instanceof stdClass || ! isset($decoded->d) || ! is_array($decoded->d)) {
+        if (! $decoded instanceof stdClass || ! isset($decoded->d)) {
             return null;
         }
 
-        $inflated = self::lzwUnpack($decoded->d);
+        $inflated = null;
+
+        if ((int) ($decoded->v ?? 0) === 4 && is_string($decoded->d)) {
+            $inflated = self::lzStringDecompressFromEncodedUriComponent($decoded->d);
+        } elseif (is_array($decoded->d)) {
+            $inflated = self::lzwUnpack($decoded->d);
+        }
 
         if (! is_string($inflated) || $inflated === '') {
             return null;
@@ -158,5 +267,203 @@ final class RiseSuspendData
         }
 
         return $restored;
+    }
+
+    /**
+     * Sum of per-lesson percents divided by the package lesson count.
+     * Lessons that have not been opened are absent from the bookmark and count as zero.
+     */
+    private static function partialLessonPercent(mixed $lessons, ?int $lessonCount): ?float
+    {
+        if (! is_array($lessons) || $lessons === []) {
+            return null;
+        }
+
+        $sum = 0.0;
+        $found = 0;
+
+        foreach ($lessons as $lesson) {
+            if (! is_array($lesson)) {
+                continue;
+            }
+
+            $value = $lesson['percentComplete'] ?? $lesson['p'] ?? null;
+
+            if (! is_numeric($value)) {
+                continue;
+            }
+
+            $sum += max(0, min(100, (float) $value));
+            $found++;
+        }
+
+        if ($found === 0) {
+            return null;
+        }
+
+        $denominator = $lessonCount !== null && $lessonCount >= $found ? $lessonCount : $found;
+
+        return round($sum / $denominator, 1);
+    }
+
+    private static function completedLessonPercent(mixed $lessons): ?float
+    {
+        if (! is_array($lessons) || $lessons === []) {
+            return null;
+        }
+
+        $completed = 0;
+
+        foreach ($lessons as $lesson) {
+            if (! is_array($lesson)) {
+                continue;
+            }
+
+            $isComplete = $lesson['isComplete'] ?? $lesson['c'] ?? null;
+
+            if ($isComplete === true || $isComplete === 1 || $isComplete === '1') {
+                $completed++;
+            }
+        }
+
+        return round($completed / count($lessons) * 100, 1);
+    }
+
+    private static function lzStringDecompressFromEncodedUriComponent(string $input): ?string
+    {
+        if ($input === '') {
+            return null;
+        }
+
+        $input = str_replace(' ', '+', $input);
+        $length = strlen($input);
+
+        return self::lzStringDecompress(
+            $length,
+            32,
+            function (int $index) use ($input, $length): int {
+                if ($index < 0 || $index >= $length) {
+                    return 0;
+                }
+
+                $position = strpos(self::LZ_URI_KEY, $input[$index]);
+
+                return $position === false ? 0 : $position;
+            },
+        );
+    }
+
+    /**
+     * @param  callable(int): int  $getNextValue
+     */
+    private static function lzStringDecompress(int $length, int $resetValue, callable $getNextValue): ?string
+    {
+        /** @var array<int, int|string> $dictionary */
+        $dictionary = [0, 1, 2];
+        $enlargeIn = 4;
+        $dictSize = 4;
+        $numBits = 3;
+        $result = [];
+
+        /** @var array{val: int, position: int, index: int} $data */
+        $data = [
+            'val' => $getNextValue(0),
+            'position' => $resetValue,
+            'index' => 1,
+        ];
+
+        $next = self::lzReadBits($data, $resetValue, $getNextValue, 2);
+
+        $character = match ($next) {
+            0 => self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 8)),
+            1 => self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 16)),
+            default => null,
+        };
+
+        if ($character === null) {
+            return '';
+        }
+
+        $dictionary[3] = $character;
+        $w = $character;
+        $result[] = $character;
+
+        while (true) {
+            if ($data['index'] > $length) {
+                return '';
+            }
+
+            $code = self::lzReadBits($data, $resetValue, $getNextValue, $numBits);
+
+            if ($code === 0) {
+                $dictionary[$dictSize] = self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 8));
+                $dictSize++;
+                $code = $dictSize - 1;
+                $enlargeIn--;
+            } elseif ($code === 1) {
+                $dictionary[$dictSize] = self::characterFromCode(self::lzReadBits($data, $resetValue, $getNextValue, 16));
+                $dictSize++;
+                $code = $dictSize - 1;
+                $enlargeIn--;
+            } elseif ($code === 2) {
+                return implode('', $result);
+            }
+
+            if ($enlargeIn === 0) {
+                $enlargeIn = 2 ** $numBits;
+                $numBits++;
+            }
+
+            if (isset($dictionary[$code]) && is_string($dictionary[$code])) {
+                $entry = $dictionary[$code];
+            } elseif ($code === $dictSize) {
+                $entry = $w.self::firstCharacter($w);
+            } else {
+                return null;
+            }
+
+            $result[] = $entry;
+            $dictionary[$dictSize] = $w.self::firstCharacter($entry);
+            $dictSize++;
+            $enlargeIn--;
+            $w = $entry;
+
+            if ($enlargeIn === 0) {
+                $enlargeIn = 2 ** $numBits;
+                $numBits++;
+            }
+        }
+    }
+
+    /**
+     * @param  array{val: int, position: int, index: int}  $data
+     * @param  callable(int): int  $getNextValue
+     */
+    private static function lzReadBits(array &$data, int $resetValue, callable $getNextValue, int $bitCount): int
+    {
+        $bits = 0;
+        $maxPower = 2 ** $bitCount;
+        $power = 1;
+
+        while ($power !== $maxPower) {
+            $residue = $data['val'] & $data['position'];
+            $data['position'] >>= 1;
+
+            if ($data['position'] === 0) {
+                $data['position'] = $resetValue;
+                $data['val'] = $getNextValue($data['index']);
+                $data['index']++;
+            }
+
+            $bits |= ($residue > 0 ? 1 : 0) * $power;
+            $power <<= 1;
+        }
+
+        return $bits;
+    }
+
+    private static function characterFromCode(int $code): string
+    {
+        return mb_chr($code, 'UTF-8');
     }
 }

@@ -978,3 +978,106 @@ test('embedded scorm course progress uses the percent stored by the rise player'
 
     expect((float) $course->fresh()->completion_percentage)->toEqual(16.0);
 });
+
+test('embedded scorm course with a test uses the current rise bookmark percent for the content half', function () {
+    $user = TestUser::query()->create([
+        'name' => 'Learner User',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-v4-progress@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => 'lms-scorm-packages/'.Str::uuid(),
+        'package_launch_path' => 'index.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 0,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+    $test = Test::query()->create(['name' => 'Knowledge Check']);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 1,
+        'material_type' => 'test',
+        'material_id' => $test->id,
+    ]);
+
+    ScormRuntime::query()->create([
+        'course_id' => $course->id,
+        'user_id' => $user->id,
+        'lesson_status' => 'incomplete',
+        'suspend_data' => '{"v":4,"d":"N4IgxgDgbiBcIBsCWAlAdgZwO4A8AsIANCBAE4D2A5qQKYYZygQ2lg1oAuAwuQLYQIaHGnADMAdmKD65TIxABDAEZh5SACZxFKoiCQYe-QcLgdSAVxoBfYupoAzNZvh3HxfYYFCRsewoQY1lbBQA"}',
+    ]);
+
+    expect((float) $course->fresh()->getCompletionPercentageForUser($user->id))->toEqual(18.5);
+});
+
+test('embedded scorm course with a test counts an in progress lesson against the package size', function () {
+    $user = TestUser::query()->create([
+        'name' => 'Learner User',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-partial-lesson@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
+    $packagePath = 'lms-scorm-packages/'.Str::uuid();
+    $packageRoot = storage_path('app/'.$packagePath.'/scormcontent');
+    mkdir($packageRoot, 0755, true);
+    $outline = [];
+    for ($index = 0; $index < 17; $index++) {
+        $outline[] = ['id' => 'lesson-'.$index, 'type' => 'blocks'];
+    }
+    $outline[] = ['id' => 'module', 'type' => 'section'];
+    file_put_contents(
+        $packageRoot.'/runtime-data.js',
+        '__jsonp("runtime-data.js","'.base64_encode((string) json_encode(['course' => ['lessons' => $outline]])).'");',
+    );
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => $packagePath,
+        'package_launch_path' => 'scormdriver/indexAPI.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 0,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+    $test = Test::query()->create(['name' => 'Knowledge Check']);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 1,
+        'material_type' => 'test',
+        'material_id' => $test->id,
+    ]);
+
+    ScormRuntime::query()->create([
+        'course_id' => $course->id,
+        'user_id' => $user->id,
+        'lesson_status' => 'incomplete',
+        'suspend_data' => '{"v":4,"d":"N4IgxgDgbiBcIBsCWAlAdgZwO4A8AsIANCBAE4D2A5qQKYYZygJ0bmaMgAMHEcA7AA5iSDt1igwcAIwBfYlI6TYU4aMXSZm4gCZ1y1eK57Z843JC7DSkyADMZ4gSsbiAVgcgAbB74eBZrTtjA1AxCQ1Ap3D9EBFDMPAI83dnGLjQgPNvVJVYtRzNc19DdMD-EsZCqqA"}',
+    ]);
+
+    // 78% of lesson 1 of 17 is 4.6% of the package, and the test is the other half.
+    expect((float) $course->fresh()->getCompletionPercentageForUser($user->id))->toEqual(2.3);
+});

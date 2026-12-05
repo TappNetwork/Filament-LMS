@@ -319,7 +319,7 @@ test('serves scorm 1.2 package index with injected storyline bridge for embedded
         ->and($response->getContent())->toContain('data-lms-storyline-rustici-driver-hook')
         ->and($response->getContent())->toContain('getCurrentWindowSlide')
         ->and($response->getContent())->toContain('loadTracker')
-        ->and($response->getContent())->toContain('lms-scorm-course-complete')
+        ->and($response->getContent())->toContain('lms-scorm-lessons-ready')
         ->and($response->getContent())->toContain('scorm-commit');
 });
 
@@ -376,7 +376,7 @@ test('serves rise scorm content pages with injected progress bridge for embedded
     expect($response->getContent())->toContain('data-lms-rise-scorm-content-bridge')
         ->and($response->getContent())->toContain('data-lms-scorm-api-bridge')
         ->and($response->getContent())->not->toContain('data-lms-storyline-scorm-bridge')
-        ->and($response->getContent())->toContain('lms-scorm-course-complete')
+        ->and($response->getContent())->toContain('lms-scorm-lessons-ready')
         ->and($response->getContent())->toContain('scormcontent/');
 });
 
@@ -443,7 +443,9 @@ test('embedded scorm parent bridge listens for iframe course completion messages
         'commitUrl' => 'https://example.test/scorm-commit',
     ])->render();
 
-    expect($html)->toContain('lms-scorm-course-complete')
+    expect($html)->toContain('lms-scorm-lessons-ready')
+        ->and($html)->toContain('scorm-lessons-ready')
+        ->and($html)->toContain('lms-scorm-course-complete')
         ->and($html)->toContain('scorm-course-complete');
 });
 
@@ -595,10 +597,268 @@ test('a saved scorm bookmark is returned to the player on the next launch', func
         ->and($content)->toContain('"cmi.core.student_name":"Learner User"');
 });
 
+test('rise packages missing ai_scenario get a manifest entry and a stub player', function () {
+    config(['filament-lms.user_model' => TestUser::class]);
+
+    $user = TestUser::query()->create([
+        'name' => 'Learner',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-ai-stub@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $packageId = (string) Str::uuid();
+    $relativePath = 'lms-scorm-packages/'.$packageId;
+    $packageRoot = storage_path('app/'.$relativePath);
+    mkdir($packageRoot.'/scormcontent', 0755, true);
+    file_put_contents(
+        $packageRoot.'/scormcontent/index.html',
+        '<html><head><script type="application/json" id="__CONFIG__">{"remoteManifest":{"mondrian":{".js":["mondrian/entry.js"]}},"telemetry":{"uri":"https://metrics.articulate.com"}}</script></head><body>Rise</body></html>',
+    );
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => $relativePath,
+        'package_launch_path' => 'scormdriver/indexAPI.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $html = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/index.html',
+    ]));
+
+    $html->assertSuccessful();
+    expect($html->getContent())->toContain('"ai_scenario":{".js":["ai-scenario/entry.js"]}')
+        ->and($html->getContent())->toContain('"mondrian":{".js":["mondrian/entry.js"]}');
+
+    $stub = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/lib/ai-scenario/entry.js',
+    ]));
+
+    $stub->assertSuccessful()
+        ->assertHeader('content-type', 'application/javascript; charset=UTF-8');
+    expect($stub->getContent())->toContain('window.ai_scenario');
+});
+
+test('rise packages that ship ai_scenario keep their own player', function () {
+    config(['filament-lms.user_model' => TestUser::class]);
+
+    $user = TestUser::query()->create([
+        'name' => 'Learner',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-ai-real@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $packageId = (string) Str::uuid();
+    $relativePath = 'lms-scorm-packages/'.$packageId;
+    $packageRoot = storage_path('app/'.$relativePath);
+    mkdir($packageRoot.'/scormcontent/lib/ai-scenario', 0755, true);
+    file_put_contents(
+        $packageRoot.'/scormcontent/index.html',
+        '<html><head><script type="application/json" id="__CONFIG__">{"remoteManifest":{"ai_scenario":{".js":["ai-scenario/entry.js"]}}}</script></head><body>Rise</body></html>',
+    );
+    file_put_contents($packageRoot.'/scormcontent/lib/ai-scenario/entry.js', 'window.ai_scenario = "real";');
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => $relativePath,
+        'package_launch_path' => 'scormdriver/indexAPI.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $html = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/index.html',
+    ]));
+
+    $html->assertSuccessful();
+    expect(substr_count((string) $html->getContent(), '"ai_scenario"'))->toBe(1);
+
+    $entry = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/lib/ai-scenario/entry.js',
+    ]));
+
+    $entry->assertSuccessful();
+    expect($entry->streamedContent())->toBe('window.ai_scenario = "real";');
+});
+
+test('rise content pages inline runtime data so the player does not wait on jsonp', function () {
+    config(['filament-lms.user_model' => TestUser::class]);
+
+    $user = TestUser::query()->create([
+        'name' => 'Learner',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-runtime-inline@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $packageId = (string) Str::uuid();
+    $relativePath = 'lms-scorm-packages/'.$packageId;
+    $packageRoot = storage_path('app/'.$relativePath);
+    mkdir($packageRoot.'/scormcontent', 0755, true);
+    $runtimeData = '__jsonp("runtime-data.js","eyJmb28iOjF9");';
+    file_put_contents(
+        $packageRoot.'/scormcontent/index.html',
+        '<html><head><script src="lib/dist/abc123.js"></script></head><body><div id="app"></div></body></html>',
+    );
+    file_put_contents($packageRoot.'/scormcontent/runtime-data.js', $runtimeData);
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => $relativePath,
+        'package_launch_path' => 'scormdriver/indexAPI.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $html = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/index.html',
+    ]));
+
+    $html->assertSuccessful();
+    $body = (string) $html->getContent();
+    $runtimeMarker = '<script src="lib/dist/abc123.js"></script><script data-lms-rise-runtime-data="1">'.$runtimeData.'</script>';
+
+    expect($body)->toContain($runtimeMarker)
+        ->and(strpos($body, 'data-lms-rise-runtime-data'))->toBeLessThan(strpos($body, 'data-lms-scorm-api-bridge'));
+
+    file_put_contents($packageRoot.'/scormcontent/runtime-data.js', '<script>alert(1)</script>');
+
+    $rejected = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/index.html',
+    ]));
+
+    $rejected->assertSuccessful();
+    expect($rejected->getContent())
+        ->not->toContain('data-lms-rise-runtime-data')
+        ->not->toContain('alert(1)');
+});
+
+test('rise bundles report in progress lessons in the course percent', function () {
+    config(['filament-lms.user_model' => TestUser::class]);
+
+    $user = TestUser::query()->create([
+        'name' => 'Learner',
+        'first_name' => 'Learner',
+        'last_name' => 'User',
+        'email' => 'rise-progress-script@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $packageId = (string) Str::uuid();
+    $relativePath = 'lms-scorm-packages/'.$packageId;
+    $packageRoot = storage_path('app/'.$relativePath);
+    mkdir($packageRoot.'/scormcontent/lib/rise', 0755, true);
+    file_put_contents($packageRoot.'/scormcontent/index.html', '<html><head></head><body>Rise</body></html>');
+    file_put_contents(
+        $packageRoot.'/scormcontent/lib/rise/player.js',
+        'function Zx(e){const{lessons:t={}}=e,n=Object.keys(t).length;if(n===0)return 0;const s=Object.values(t).filter(r=>r.isComplete).length;return Math.round(s/n*100)}'
+        .'function Et({lessonId:e,nextCourseProgress:t,prevCourseProgress:n}){const s=t.lessons[e],r=n.lessons[e];if(s&&!OA()(s,r)&&(v7(s),BA({lessonId:e,courseProgress:t,prevCourseProgress:n})),DA({lessonId:e,prevCourseProgress:n,nextCourseProgress:t})){const i=Zx(n),a=Zx(t),c=a!==i,l={...t,percentComplete:a};return c&&(_A({courseProgress:l,lessonProgress:s}),l.percentComplete!=null&&x7(l.percentComplete)),l}return t}'
+        .'Hj=(e,t)=>{const n=Sc("lessons",t),s=i=>{const a=Sc(String(i.index),n);return $t()(a)?i:Fj(a??{})(i)};if(cn()(n))return e;const r=Mj({lessons:i=>df(s,i)},e);return Dn()("percentComplete",qn()(0,"p",t),r)};',
+    );
+
+    $course = Course::factory()->create([
+        'embedded_player' => true,
+        'completion_mode' => CompletionMode::Scorm12,
+        'is_private' => false,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $document = Document::query()->create([
+        'name' => 'Player',
+        'package_disk' => 'local',
+        'package_path' => $relativePath,
+        'package_launch_path' => 'scormdriver/indexAPI.html',
+    ]);
+    Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $script = $this->get(route('filament-lms.scorm-package.show', [
+        'document' => $document->id,
+        'entry' => 'scormcontent/lib/rise/player.js',
+    ]));
+
+    $script->assertSuccessful();
+    $body = (string) $script->getContent();
+
+    expect($body)->toContain('Number(r.percentComplete)')
+        ->and($body)->toContain('if(!(i||o))return t')
+        ->and($body)->toContain('const a=Zx(o)')
+        ->and($body)->not->toContain('filter(r=>r.isComplete).length');
+
+    $etag = $script->headers->get('ETag');
+    $cacheControl = (string) $script->headers->get('Cache-Control');
+
+    expect($etag)->not->toBeEmpty()
+        ->and($cacheControl)->toContain('must-revalidate')
+        ->and($cacheControl)->not->toContain('no-store');
+
+    $this->withHeaders(['If-None-Match' => $etag])
+        ->get(route('filament-lms.scorm-package.show', [
+            'document' => $document->id,
+            'entry' => 'scormcontent/lib/rise/player.js',
+        ]))
+        ->assertNotModified();
+});
+
 test('embedded scorm api bridge commits on LMSCommit when lesson status is terminal', function () {
     $html = view('filament-lms::components.scorm-api-bridge-script', [
         'commitUrl' => 'https://example.test/scorm-commit',
     ])->render();
 
-    expect($html)->toContain("normalizedStatus === 'completed' || normalizedStatus === 'passed'");
+    expect($html)->toContain("normalizedStatus === 'completed' || normalizedStatus === 'passed'")
+        ->and($html)->toContain('payload?.course_complete')
+        ->and($html)->toContain("postMessage({ type: 'lms-scorm-course-complete' }, origin)")
+        ->and($html)->toContain("new CustomEvent('scorm-course-complete')");
 });

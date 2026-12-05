@@ -14,6 +14,7 @@
         'cmi.core.entry': initialCmi['cmi.core.entry'] || 'ab-initio',
     };
     let initialized = false;
+    let lessonsReadySent = false;
 
     function postCommit(extra = {}) {
         const body = {
@@ -35,20 +36,55 @@
             },
             credentials: 'same-origin',
             body: JSON.stringify(body),
+        }).then(async (response) => {
+            if (! response?.ok) {
+                return response;
+            }
+
+            let payload = null;
+
+            try {
+                payload = await response.clone().json();
+            } catch (e) {
+                payload = null;
+            }
+
+            if (payload?.course_complete) {
+                notifyLessonsReady();
+            }
+
+            return response;
         }).catch(() => null);
+    }
+
+    function notifyLessonsReady() {
+        if (lessonsReadySent) {
+            return;
+        }
+
+        lessonsReadySent = true;
+        const origin = window.location.origin;
+
+        if (window.parent !== window) {
+            window.parent.postMessage({ type: 'lms-scorm-lessons-ready' }, origin);
+        } else {
+            window.dispatchEvent(new CustomEvent('scorm-lessons-ready'));
+        }
     }
 
     function maybeDispatchCourseComplete(status) {
         const normalized = String(status ?? '').toLowerCase();
 
-        if (normalized === 'completed' || normalized === 'passed') {
-            const origin = window.location.origin;
+        if (normalized !== 'completed' && normalized !== 'passed') {
+            return;
+        }
 
-            if (window.parent !== window) {
-                window.parent.postMessage({ type: 'lms-scorm-course-complete' }, origin);
-            } else {
-                window.dispatchEvent(new CustomEvent('scorm-course-complete'));
-            }
+        const origin = window.location.origin;
+
+        if (window.parent !== window) {
+            window.parent.postMessage({ type: 'lms-scorm-course-complete' }, origin);
+        } else {
+            window.dispatchEvent(new CustomEvent('scorm-course-complete'));
         }
     }
 

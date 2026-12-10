@@ -122,6 +122,14 @@ class Step extends Page
                 if (! $isLmsAdmin) {
                     return redirect()->to(Dashboard::getUrl());
                 }
+
+                // An admin only reaches here with a primaryCourse query, and that
+                // course was not kept. Drop the param and reload progress so
+                // lookups do not stay scoped while the form is saved unscoped.
+                request()->query->remove('primaryCourse');
+                $this->course->loadProgress();
+                $this->lesson = $this->course->lessons->where('slug', $lessonSlug)->firstOrFail();
+                $this->step = $this->lesson->steps->where('slug', $stepSlug)->firstOrFail();
             } else {
                 $this->evaluationPrimaryCourseId = $primaryCourse->id;
 

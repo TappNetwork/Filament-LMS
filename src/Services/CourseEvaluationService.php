@@ -263,13 +263,28 @@ final class CourseEvaluationService
             return null;
         }
 
-        $eligiblePrimaryCourses = $this->primaryCoursesFor($evaluationCourse)
-            ->filter(fn (Course $primary): bool => $this->isPrimaryTrainingCompletedForUser($primary, $user));
+        $primaryCourses = $this->primaryCoursesFor($evaluationCourse);
 
         if ($primaryCourseId !== null) {
-            return $eligiblePrimaryCourses
+            $requestedPrimary = $primaryCourses
                 ->first(fn (Course $primary): bool => $primary->id === $primaryCourseId);
+
+            if ($requestedPrimary === null || ! $this->courseMeetsCompletionRequirements($requestedPrimary, $user->id)) {
+                return null;
+            }
+
+            // Complete Evaluation names the training course. Admins can finish a
+            // private course without an assignment or a group, and that visit
+            // still has to stay scoped to the course they opened.
+            if ($this->isPrimaryTrainingCompletedForUser($requestedPrimary, $user) || $this->isLmsAdmin($user)) {
+                return $requestedPrimary;
+            }
+
+            return null;
         }
+
+        $eligiblePrimaryCourses = $primaryCourses
+            ->filter(fn (Course $primary): bool => $this->isPrimaryTrainingCompletedForUser($primary, $user));
 
         return $eligiblePrimaryCourses
             ->first(fn (Course $primary): bool => ! $this->evaluationCompletedByUser($primary, $user->id))
@@ -437,6 +452,11 @@ final class CourseEvaluationService
         }
 
         return $this->canSelectEvaluationCourse($evaluationCourse);
+    }
+
+    private function isLmsAdmin(Authenticatable $user): bool
+    {
+        return method_exists($user, 'isLmsAdmin') && $user->isLmsAdmin();
     }
 
     private function evaluationCourseFor(Course $primaryCourse): ?Course

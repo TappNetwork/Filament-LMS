@@ -125,6 +125,51 @@ final class CourseEvaluationService
         return $this->evaluationStepsCompletedByUser($evaluationCourse, $userId, $primaryCourse->id);
     }
 
+    /**
+     * Attach an evaluation that was saved without a training course to the
+     * course the learner just opened from Complete Evaluation.
+     *
+     * Admin submissions were stored this way before primary-course scoping
+     * included admins. The button chooses the course, which a bulk repair
+     * cannot do when one evaluation is shared by several training courses.
+     */
+    public function claimUnscopedEvaluationForPrimary(Course $evaluationCourse, int $primaryCourseId, int|string $userId): bool
+    {
+        if (! $this->isEvaluationCourse($evaluationCourse)) {
+            return false;
+        }
+
+        $stepIds = $evaluationCourse->steps()->pluck('lms_steps.id');
+
+        if ($stepIds->isEmpty()) {
+            return false;
+        }
+
+        $scopedStepIds = StepUser::query()
+            ->whereIn('step_id', $stepIds)
+            ->where('user_id', $userId)
+            ->where('evaluation_primary_course_id', $primaryCourseId)
+            ->pluck('step_id');
+
+        $claimed = StepUser::query()
+            ->whereIn('step_id', $stepIds)
+            ->where('user_id', $userId)
+            ->whereNull('evaluation_primary_course_id')
+            ->when(
+                $scopedStepIds->isNotEmpty(),
+                fn ($query) => $query->whereNotIn('step_id', $scopedStepIds),
+            )
+            ->update(['evaluation_primary_course_id' => $primaryCourseId]);
+
+        if ($claimed === 0) {
+            return false;
+        }
+
+        $evaluationCourse->maybeSetCompletedAtForUser($userId);
+
+        return true;
+    }
+
     public function evaluationUrlForPrimaryCourse(Course $primaryCourse): ?string
     {
         if (! $this->hasEvaluation($primaryCourse)) {

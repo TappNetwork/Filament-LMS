@@ -105,29 +105,48 @@ class Step extends Page
 
         $evaluationService = app(CourseEvaluationService::class);
         $isLmsAdmin = method_exists($user, 'isLmsAdmin') && $user->isLmsAdmin();
+        $requestedPrimaryCourseId = request()->query('primaryCourse');
+        $hasRequestedPrimaryCourse = is_numeric($requestedPrimaryCourseId);
 
-        if ($evaluationService->isEvaluationCourse($this->course) && ! $isLmsAdmin) {
-            $primaryCourseId = request()->query('primaryCourse');
+        // Admins may open an evaluation course with no primary course to preview it.
+        // A primaryCourse query is the learner flow (Complete Evaluation), including
+        // for admins, and completion has to stay scoped to that training course.
+        if ($evaluationService->isEvaluationCourse($this->course) && (! $isLmsAdmin || $hasRequestedPrimaryCourse)) {
             $primaryCourse = $evaluationService->activePrimaryCourseForEvaluation(
                 $this->course,
                 $user,
-                is_numeric($primaryCourseId) ? (int) $primaryCourseId : null,
+                $hasRequestedPrimaryCourse ? (int) $requestedPrimaryCourseId : null,
             );
 
             if ($primaryCourse === null) {
-                return redirect()->to(Dashboard::getUrl());
-            }
+                if (! $isLmsAdmin) {
+                    return redirect()->to(Dashboard::getUrl());
+                }
+            } else {
+                $this->evaluationPrimaryCourseId = $primaryCourse->id;
 
-            $this->evaluationPrimaryCourseId = $primaryCourse->id;
+                // Keep progress lookups, completion percentages, and navigation links in sync
+                // with the primary course resolved above, even when it wasn't in the query string.
+                request()->query->set('primaryCourse', (string) $primaryCourse->id);
 
-            // Keep progress lookups, completion percentages, and navigation links in sync
-            // with the primary course resolved above, even when it wasn't in the query string.
-            request()->query->set('primaryCourse', (string) $primaryCourse->id);
+                $claimedUnscopedEvaluation = $evaluationService->claimUnscopedEvaluationForPrimary(
+                    $this->course,
+                    $primaryCourse->id,
+                    $user->id,
+                );
 
-            if (! $evaluationService->evaluationStepAvailableForPrimary($this->step, $user->id, $primaryCourse->id)) {
-                $currentStepUrl = $evaluationService->evaluationUrlForPrimaryCourse($primaryCourse);
+                if (
+                    $claimedUnscopedEvaluation
+                    && $evaluationService->evaluationCompletedByUser($primaryCourse, $user->id)
+                ) {
+                    return redirect()->to(CourseCompleted::getUrl([$primaryCourse->slug]));
+                }
 
-                return redirect()->to($currentStepUrl ?? Dashboard::getUrl());
+                if (! $evaluationService->evaluationStepAvailableForPrimary($this->step, $user->id, $primaryCourse->id)) {
+                    $currentStepUrl = $evaluationService->evaluationUrlForPrimaryCourse($primaryCourse);
+
+                    return redirect()->to($currentStepUrl ?? Dashboard::getUrl());
+                }
             }
         }
 

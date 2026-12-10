@@ -1441,6 +1441,79 @@ test('complete evaluation claims an unscoped admin submission for the course tha
         ->and($service->hasPendingEvaluationForUser($otherPrimary->fresh(), $user->id))->toBeTrue();
 });
 
+test('opening a shared evaluation without primaryCourse does not claim an unscoped submission', function () {
+    $user = CourseEvaluationLmsUser::create([
+        'name' => 'Unscoped Shared Learner',
+        'email' => 'unscoped-shared-learner@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $evaluationCourse = Course::factory()->create([
+        'name' => 'Shared Unscoped Evaluation',
+        'slug' => 'shared-unscoped-evaluation',
+        'external_id' => 'shared_unscoped_evaluation',
+        'is_private' => true,
+    ]);
+    $evaluationLesson = Lesson::factory()->create(['course_id' => $evaluationCourse->id]);
+    $evaluationStep = Step::factory()->create([
+        'lesson_id' => $evaluationLesson->id,
+        'slug' => 'shared-unscoped-evaluation-step',
+    ]);
+
+    $firstPrimary = Course::factory()->create([
+        'name' => 'First Shared Unscoped Training',
+        'slug' => 'first-shared-unscoped-training',
+        'external_id' => 'first_shared_unscoped_training',
+        'evaluation_course_id' => $evaluationCourse->id,
+        'is_private' => true,
+    ]);
+    $firstPrimary->users()->attach($user->id);
+    $firstLesson = Lesson::factory()->create(['course_id' => $firstPrimary->id]);
+    $firstStep = Step::factory()->create(['lesson_id' => $firstLesson->id]);
+    $firstStep->complete($user);
+
+    $secondPrimary = Course::factory()->create([
+        'name' => 'Second Shared Unscoped Training',
+        'slug' => 'second-shared-unscoped-training',
+        'external_id' => 'second_shared_unscoped_training',
+        'evaluation_course_id' => $evaluationCourse->id,
+        'is_private' => true,
+    ]);
+    $secondPrimary->users()->attach($user->id);
+    $secondLesson = Lesson::factory()->create(['course_id' => $secondPrimary->id]);
+    $secondStep = Step::factory()->create(['lesson_id' => $secondLesson->id]);
+    $secondStep->complete($user);
+
+    StepUser::query()->create([
+        'user_id' => $user->id,
+        'step_id' => $evaluationStep->id,
+        'completed_at' => now(),
+    ]);
+
+    $service = app(CourseEvaluationService::class);
+
+    expect($service->hasPendingEvaluationForUser($firstPrimary, $user->id))->toBeTrue()
+        ->and($service->hasPendingEvaluationForUser($secondPrimary, $user->id))->toBeTrue();
+
+    Auth::login($user);
+    fakeRequestForCourse(null, $evaluationCourse->slug);
+
+    $page = app(StepPage::class);
+    $response = $page->mount(
+        $evaluationCourse->slug,
+        $evaluationLesson->slug,
+        $evaluationStep->slug,
+    );
+
+    expect($response)->toBeNull()
+        ->and($page->evaluationPrimaryCourseId)->not->toBeNull()
+        ->and(StepUser::query()->where('step_id', $evaluationStep->id)->where('user_id', $user->id)->value('evaluation_primary_course_id'))->toBeNull()
+        ->and($service->hasPendingEvaluationForUser($firstPrimary->fresh(), $user->id))->toBeTrue()
+        ->and($service->hasPendingEvaluationForUser($secondPrimary->fresh(), $user->id))->toBeTrue()
+        ->and($firstPrimary->fresh()->completedByUserAt($user->id))->toBeNull()
+        ->and($secondPrimary->fresh()->completedByUserAt($user->id))->toBeNull();
+});
+
 test('lms admin can preview an evaluation course without binding a primary course', function () {
     $user = CourseEvaluationAdminUser::create([
         'name' => 'Evaluation Preview Admin',

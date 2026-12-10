@@ -129,9 +129,14 @@ final class CourseEvaluationService
      * Attach an evaluation that was saved without a training course to the
      * course the learner just opened from Complete Evaluation.
      *
+     * Call this only for a primary course the request named with primaryCourse.
+     * The update below moves every unscoped row for this evaluation onto that
+     * course, and a finished submission is then treated as that course's
+     * certificate. An inferred primary cannot make that choice when one
+     * evaluation is shared by several training courses.
+     *
      * Admin submissions were stored this way before primary-course scoping
-     * included admins. The button chooses the course, which a bulk repair
-     * cannot do when one evaluation is shared by several training courses.
+     * included admins.
      */
     public function claimUnscopedEvaluationForPrimary(Course $evaluationCourse, int $primaryCourseId, int|string $userId): bool
     {

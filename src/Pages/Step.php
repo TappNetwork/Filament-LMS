@@ -137,17 +137,23 @@ class Step extends Page
                 // with the primary course resolved above, even when it wasn't in the query string.
                 request()->query->set('primaryCourse', (string) $primaryCourse->id);
 
-                $claimedUnscopedEvaluation = $evaluationService->claimUnscopedEvaluationForPrimary(
-                    $this->course,
-                    $primaryCourse->id,
-                    $user->id,
-                );
+                // Complete Evaluation passes primaryCourse. An inferred course must not
+                // adopt an unscoped submission: one evaluation can be shared by several
+                // training courses, and a finished submission would redirect to that
+                // course's certificate.
+                if ($hasRequestedPrimaryCourse) {
+                    $claimedUnscopedEvaluation = $evaluationService->claimUnscopedEvaluationForPrimary(
+                        $this->course,
+                        $primaryCourse->id,
+                        $user->id,
+                    );
 
-                if (
-                    $claimedUnscopedEvaluation
-                    && $evaluationService->evaluationCompletedByUser($primaryCourse, $user->id)
-                ) {
-                    return redirect()->to(CourseCompleted::getUrl([$primaryCourse->slug]));
+                    if (
+                        $claimedUnscopedEvaluation
+                        && $evaluationService->evaluationCompletedByUser($primaryCourse, $user->id)
+                    ) {
+                        return redirect()->to(CourseCompleted::getUrl([$primaryCourse->slug]));
+                    }
                 }
 
                 if (! $evaluationService->evaluationStepAvailableForPrimary($this->step, $user->id, $primaryCourse->id)) {

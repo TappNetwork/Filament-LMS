@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v5.3.6 - 2026-12-10
+
+### What's Changed
+
+* Scope admin evaluation completions to the requested primary course by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/162
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.5...v5.3.6
+
 ## v5.3.5 - 2026-12-05
 
 ### What's Changed
@@ -228,8 +236,8 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump browserslist from 4.24.2 to 4.28.9 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/124
-* Bump brace-expansion from 1.1.11 to 1.1.18 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/125
+* Bump browserslist from 4.24.2 to 4.28.9 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/124
+* Bump brace-expansion from 1.1.11 to 1.1.18 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/125
 * Change unique course fields per tenant by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/128
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.7.8...v4.7.9
@@ -254,8 +262,8 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump shell-quote from 1.8.4 to 1.10.0 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/118
-* Bump postcss from 8.5.12 to 8.5.25 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/119
+* Bump shell-quote from 1.8.4 to 1.10.0 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/118
+* Bump postcss from 8.5.12 to 8.5.25 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/119
 * Add support to use navigation from another panel by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/120
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.7.5...v4.7.6
@@ -321,9 +329,9 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump shell-quote from 1.8.1 to 1.8.4 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/107
+* Bump shell-quote from 1.8.1 to 1.8.4 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/107
 * Use Node 24-compatible GitHub Actions by @swilla in https://github.com/TappNetwork/Filament-LMS/pull/108
-* Bump esbuild from 0.25.0 to 0.28.1 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/109
+* Bump esbuild from 0.25.0 to 0.28.1 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/109
 * Import Common Cartridge and SCORM packages by @swilla in https://github.com/TappNetwork/Filament-LMS/pull/105
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.4.2...v4.5.0
@@ -349,7 +357,7 @@ Breaking change: course certificates require certificate-builder templates. `lms
 ### What's Changed
 
 * Fix CI compatibility for Excel 4 and Laravel CSRF middleware by @swilla in https://github.com/TappNetwork/Filament-LMS/pull/101
-* Bump postcss from 8.4.49 to 8.5.12 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/102
+* Bump postcss from 8.4.49 to 8.5.12 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/102
 * Add import course by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/96
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.3.1...v4.4.0
@@ -374,7 +382,7 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump minimatch from 3.1.2 to 3.1.5 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/97
+* Bump minimatch from 3.1.2 to 3.1.5 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/97
 * Credits by @scottgrayson in https://github.com/TappNetwork/Filament-LMS/pull/98
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.1.11...v4.2.0

@@ -17,6 +17,7 @@ use Tapp\FilamentLms\Traits\HasMediaUrl;
  * @property string|null $package_disk
  * @property string|null $package_path
  * @property string|null $package_launch_path
+ * @property int|null $package_version
  */
 class Document extends Model implements HasMedia
 {
@@ -29,6 +30,10 @@ class Document extends Model implements HasMedia
     protected $guarded = [];
 
     protected $table = 'lms_documents';
+
+    protected $casts = [
+        'package_version' => 'integer',
+    ];
 
     protected static function newFactory()
     {

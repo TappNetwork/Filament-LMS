@@ -203,6 +203,7 @@ abstract class TestCase extends Orchestra
             $table->foreignId('course_id')->constrained('lms_courses')->onDelete('cascade');
             $table->unsignedBigInteger('user_id');
             $table->timestamp('completed_at')->nullable();
+            $table->unsignedInteger('completed_package_version')->nullable();
             $table->boolean('is_explicitly_assigned')->default(true);
             $table->timestamps();
         });
@@ -257,6 +258,7 @@ abstract class TestCase extends Orchestra
             $table->string('package_disk')->nullable();
             $table->string('package_path')->nullable();
             $table->string('package_launch_path')->nullable();
+            $table->unsignedInteger('package_version')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });

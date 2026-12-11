@@ -1,0 +1,52 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('lms_documents', function (Blueprint $table): void {
+            $table->unsignedInteger('package_version')->nullable()->after('package_launch_path');
+        });
+
+        Schema::table('lms_course_user', function (Blueprint $table): void {
+            $table->unsignedInteger('completed_package_version')->nullable()->after('completed_at');
+        });
+
+        DB::table('lms_documents')
+            ->whereNotNull('package_path')
+            ->where('package_path', '!=', '')
+            ->update(['package_version' => 1]);
+
+        DB::table('lms_course_user')
+            ->whereNotNull('completed_at')
+            ->whereIn('course_id', function ($query): void {
+                $query->select('lms_lessons.course_id')
+                    ->from('lms_lessons')
+                    ->join('lms_steps', 'lms_steps.lesson_id', '=', 'lms_lessons.id')
+                    ->join('lms_documents', 'lms_documents.id', '=', 'lms_steps.material_id')
+                    ->where('lms_steps.material_type', 'document')
+                    ->whereNotNull('lms_documents.package_path')
+                    ->where('lms_documents.package_path', '!=', '')
+                    ->whereNull('lms_documents.deleted_at')
+                    ->whereNull('lms_steps.deleted_at')
+                    ->whereNull('lms_lessons.deleted_at');
+            })
+            ->update(['completed_package_version' => 1]);
+    }
+
+    public function down(): void
+    {
+        Schema::table('lms_documents', function (Blueprint $table): void {
+            $table->dropColumn('package_version');
+        });
+
+        Schema::table('lms_course_user', function (Blueprint $table): void {
+            $table->dropColumn('completed_package_version');
+        });
+    }
+};

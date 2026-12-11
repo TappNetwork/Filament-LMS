@@ -11,7 +11,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Str;
-use SpykApp\UppyUpload\Forms\Components\UppyUpload;
+use Tapp\FilamentLms\Forms\ScormPackageUploadField;
 use Tapp\FilamentLms\Jobs\ImportCourseFromCsv;
 use Tapp\FilamentLms\Resources\CourseResource;
 use Tapp\FilamentLms\Services\CommonCartridge\CartridgeImportStarter;
@@ -134,51 +134,6 @@ class ListCourses extends ListRecords
 
     protected function scormPackageUploadField(int $maxUploadSizeKb): Field
     {
-        $helperText = 'Upload a SCORM 1.2 or Articulate Storyline / Rise ZIP export. Large packages may take a minute to upload.';
-        $acceptedFileTypes = [
-            'application/zip',
-            'application/x-zip-compressed',
-            'application/octet-stream',
-        ];
-
-        if (CartridgeImportStarter::usesMultipartUpload()) {
-            return $this->makeUppyScormPackageUploadField($maxUploadSizeKb, $helperText, $acceptedFileTypes);
-        }
-
-        return FileUpload::make('file')
-            ->label('ZIP package')
-            ->required()
-            ->storeFiles(false)
-            ->acceptedFileTypes($acceptedFileTypes)
-            ->rules(['mimes:zip'])
-            ->maxSize($maxUploadSizeKb)
-            ->helperText($helperText);
-    }
-
-    /**
-     * Build the Uppy chunked upload field (optional spykapps/filament-uppy-upload).
-     *
-     * @param  list<string>  $acceptedFileTypes
-     */
-    protected function makeUppyScormPackageUploadField(int $maxUploadSizeKb, string $helperText, array $acceptedFileTypes): Field
-    {
-        $importStarter = app(CartridgeImportStarter::class);
-        $chunkSize = (int) config('filament-lms.common_cartridge_import.multipart_upload.chunk_size', 5 * 1024 * 1024);
-
-        return UppyUpload::make('file')
-            ->label('ZIP package')
-            ->required()
-            ->disk($importStarter->storageDisk())
-            ->directory($importStarter->storageDirectory())
-            ->acceptedFileTypes($acceptedFileTypes)
-            ->maxFileSize($maxUploadSizeKb * 1024)
-            ->chunkSize($chunkSize)
-            ->single()
-            ->webcam(false)
-            ->screenCapture(false)
-            ->audio(false)
-            ->imageEditor(false)
-            ->note($helperText)
-            ->helperText($helperText);
+        return ScormPackageUploadField::make($maxUploadSizeKb);
     }
 }

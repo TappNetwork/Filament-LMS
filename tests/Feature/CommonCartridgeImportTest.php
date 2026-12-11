@@ -159,6 +159,7 @@ test('import service creates Rise course with scorm package on document', functi
     expect($document)->toBeInstanceOf(Document::class);
     expect($document->package_path)->not->toBeNull();
     expect($document->package_launch_path)->toBe('scormdriver/indexAPI.html');
+    expect($document->package_version)->toBe(1);
     expect($course->embedded_player)->toBeTrue();
     expect($course->completion_mode)->toBe(CompletionMode::Scorm12);
 });

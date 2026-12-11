@@ -81,6 +81,7 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
                 'create_lms_credit_categories_table',
                 'create_lms_course_credit_category_table',
                 'add_scorm_package_columns_to_lms_documents_table',
+                'add_package_version_to_lms_documents_and_lms_course_user_table',
                 'add_embedded_player_to_lms_courses_table',
                 'add_player_slide_id_to_lms_steps_table',
                 'add_evaluation_course_id_to_lms_courses_table',

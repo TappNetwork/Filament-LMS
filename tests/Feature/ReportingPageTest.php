@@ -64,6 +64,7 @@ test('reporting table filters render above the content', function () {
     $table = $page->table(Table::make($page));
 
     expect($table->getFiltersLayout())->toBe(FiltersLayout::AboveContentCollapsible);
+    expect(array_key_exists('completed_package_version', $table->getColumns()))->toBeTrue();
 });
 
 test('unauthenticated users cannot access reporting page', function () {

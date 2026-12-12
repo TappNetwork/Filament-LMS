@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Tapp\FilamentFormBuilder\Models\FilamentForm;
+use Tapp\FilamentFormBuilder\Models\FilamentFormField;
 use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
 use Tapp\FilamentLms\Models\Traits\BelongsToTenant;
 
@@ -41,28 +42,26 @@ class Test extends Model
             return new Exception('No rubric (answer key) has been set up for this test. Please create a rubric first.');
         }
 
-        $totalQuestions = count($this->rubric->entry);
-
         $exception = $this->checkRubricMismatch($entry);
 
         if ($exception) {
             return $exception;
         }
 
+        $pairs = $this->answerPairs($entry);
+        $fieldsById = $this->formFieldsById();
         $missCount = 0;
 
-        for ($i = 0; $i < count($entry->entry); $i++) {
-            if ($entry->entry[$i]['type'] == 'Select Multiple') {
-                if (! self::gradeMultiSelectField($entry->entry[$i]['answer'], $this->rubric->entry[$i]['answer'])) {
-                    $missCount++;
-                }
-
-                continue;
-            }
-
-            if ($entry->entry[$i]['answer'] != $this->rubric->entry[$i]['answer']) {
+        foreach ($pairs as [$learnerField, $rubricField]) {
+            if (! $this->answersMatch($learnerField, $rubricField, $fieldsById)) {
                 $missCount++;
             }
+        }
+
+        $totalQuestions = count($pairs);
+
+        if ($totalQuestions === 0) {
+            return 0.0;
         }
 
         return round((($totalQuestions - $missCount) / $totalQuestions) * 100, 2);
@@ -70,20 +69,34 @@ class Test extends Model
 
     public static function gradeMultiSelectField(string $answer, string $correctAnswers): bool
     {
-        $answer = array_map('trim', explode(',', $answer));
-        $correctAnswers = array_map('trim', explode(',', $correctAnswers));
+        return self::gradeChoiceField($answer, $correctAnswers);
+    }
 
-        if (count($answer) != count($correctAnswers)) {
-            return false;
+    /**
+     * @param  array<int|string, mixed>  $options
+     */
+    public static function gradeChoiceField(string $answer, string $correctAnswers, array $options = []): bool
+    {
+        $answer = trim($answer);
+        $correctAnswers = trim($correctAnswers);
+
+        if ($answer === $correctAnswers) {
+            return true;
         }
 
-        foreach ($answer as $a) {
-            if (! in_array($a, $correctAnswers)) {
-                return false;
+        if ($options !== []) {
+            $selected = self::selectedChoiceLabels($answer, $options);
+            $expected = self::selectedChoiceLabels($correctAnswers, $options);
+
+            if ($selected !== [] && $expected !== []) {
+                return self::choiceSetsMatch($selected, $expected);
             }
         }
 
-        return true;
+        $selected = array_map('trim', explode(',', $answer));
+        $expected = array_map('trim', explode(',', $correctAnswers));
+
+        return self::choiceSetsMatch($selected, $expected);
     }
 
     public function gradedKeyValueEntry(FilamentFormUser $entry): array|Exception
@@ -100,26 +113,226 @@ class Test extends Model
             return $exception;
         }
 
+        $fieldsById = $this->formFieldsById();
         $ret = [];
 
-        for ($i = 0; $i < count($entry->entry); $i++) {
-            $field = [];
-
-            $field['answer'] = $entry->entry[$i]['answer'];
-
-            if ($entry->entry[$i]['type'] == 'Select Multiple') {
-                $field['correct'] = self::gradeMultiSelectField($entry->entry[$i]['answer'], $this->rubric->entry[$i]['answer']);
-            } else {
-                // Compare only the answer field, not the entire array
-                $field['correct'] = ($entry->entry[$i]['answer'] == $this->rubric->entry[$i]['answer']);
-            }
-
-            $field['correct_answer'] = $this->rubric->entry[$i]['answer'];
-
-            $ret[$entry->entry[$i]['field']] = $field;
+        foreach ($this->answerPairs($entry) as [$learnerField, $rubricField]) {
+            $ret[$learnerField['field']] = [
+                'answer' => $learnerField['answer'],
+                'correct' => $this->answersMatch($learnerField, $rubricField, $fieldsById),
+                'correct_answer' => $rubricField['answer'],
+            ];
         }
 
         return $ret;
+    }
+
+    /**
+     * @param  array<string, mixed>  $learnerField
+     * @param  array<string, mixed>  $rubricField
+     * @param  array<string, FilamentFormField>  $fieldsById
+     */
+    private function answersMatch(array $learnerField, array $rubricField, array $fieldsById): bool
+    {
+        $learnerAnswer = self::answerString($learnerField['answer'] ?? '');
+        $rubricAnswer = self::answerString($rubricField['answer'] ?? '');
+        $type = (string) ($learnerField['type'] ?? '');
+
+        if (! in_array($type, ['Select Multiple', 'Checkbox List'], true)) {
+            return $learnerAnswer == $rubricAnswer;
+        }
+
+        $fieldId = $learnerField['field_id'] ?? $rubricField['field_id'] ?? null;
+        $options = [];
+
+        if ($fieldId !== null && isset($fieldsById[(string) $fieldId])) {
+            $fieldOptions = $fieldsById[(string) $fieldId]->options;
+            $options = is_array($fieldOptions) ? $fieldOptions : [];
+        }
+
+        return self::gradeChoiceField($learnerAnswer, $rubricAnswer, $options);
+    }
+
+    /**
+     * Pair each saved answer with the rubric answer for the same question.
+     * Entries written by the form builder include field_id, so a later reorder
+     * of the form does not grade a right answer against a different question.
+     *
+     * @return list<array{0: array<string, mixed>, 1: array<string, mixed>}>
+     */
+    private function answerPairs(FilamentFormUser $entry): array
+    {
+        $learnerItems = array_values($entry->entry);
+        $rubricItems = array_values($this->rubric->entry);
+
+        $rubricByFieldId = [];
+
+        foreach ($rubricItems as $item) {
+            if (isset($item['field_id'])) {
+                $rubricByFieldId[(string) $item['field_id']] = $item;
+            }
+        }
+
+        $learnerHasFieldIds = $learnerItems !== [] && collect($learnerItems)->every(
+            fn (array $item): bool => isset($item['field_id']) && isset($rubricByFieldId[(string) $item['field_id']])
+        );
+
+        if ($learnerHasFieldIds && count($rubricByFieldId) === count($learnerItems)) {
+            return array_map(
+                fn (array $item): array => [$item, $rubricByFieldId[(string) $item['field_id']]],
+                $learnerItems,
+            );
+        }
+
+        $pairs = [];
+
+        foreach ($learnerItems as $index => $item) {
+            if (! isset($rubricItems[$index])) {
+                break;
+            }
+
+            $pairs[] = [$item, $rubricItems[$index]];
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * @return array<string, FilamentFormField>
+     */
+    private function formFieldsById(): array
+    {
+        $form = $this->form()->first();
+
+        if (! $form instanceof FilamentForm) {
+            return [];
+        }
+
+        $fields = [];
+
+        foreach ($form->filamentFormFields()->get() as $field) {
+            if (! $field instanceof FilamentFormField) {
+                continue;
+            }
+
+            $fields[(string) $field->getKey()] = $field;
+        }
+
+        return $fields;
+    }
+
+    private static function answerString(mixed $answer): string
+    {
+        if (is_array($answer)) {
+            return implode(', ', array_map(strval(...), $answer));
+        }
+
+        return (string) $answer;
+    }
+
+    /**
+     * Read a comma-joined answer back into option labels. Longer labels are
+     * matched first so a choice that itself contains a comma stays intact.
+     *
+     * @param  array<int|string, mixed>  $options
+     * @return list<string>
+     */
+    private static function selectedChoiceLabels(string $stored, array $options): array
+    {
+        $labels = [];
+        $labelsByKey = [];
+
+        foreach ($options as $key => $option) {
+            if (! is_string($option) || $option === '') {
+                continue;
+            }
+
+            $labels[] = $option;
+            $labelsByKey[(string) $key] = $option;
+        }
+
+        usort($labels, fn (string $left, string $right): int => strlen($right) <=> strlen($left));
+        uksort($labelsByKey, fn (string $left, string $right): int => strlen($right) <=> strlen($left));
+
+        $selected = [];
+        $remaining = $stored;
+
+        while ($remaining !== '') {
+            $matchedLabel = self::matchingChoiceLabel($remaining, $labels, $labelsByKey);
+
+            if ($matchedLabel === null) {
+                return [];
+            }
+
+            $selected[] = $matchedLabel['label'];
+            $remaining = $matchedLabel['remaining'];
+        }
+
+        return $selected;
+    }
+
+    /**
+     * @param  list<string>  $labels
+     * @param  array<string, string>  $labelsByKey
+     * @return array{label: string, remaining: string}|null
+     */
+    private static function matchingChoiceLabel(string $remaining, array $labels, array $labelsByKey): ?array
+    {
+        foreach ($labels as $label) {
+            $next = self::consumeChoiceToken($remaining, $label);
+
+            if ($next !== null) {
+                return ['label' => $label, 'remaining' => $next];
+            }
+        }
+
+        foreach ($labelsByKey as $key => $label) {
+            $next = self::consumeChoiceToken($remaining, $key);
+
+            if ($next !== null) {
+                return ['label' => $label, 'remaining' => $next];
+            }
+        }
+
+        return null;
+    }
+
+    private static function consumeChoiceToken(string $remaining, string $token): ?string
+    {
+        if ($remaining === $token) {
+            return '';
+        }
+
+        $prefix = $token.', ';
+
+        if (str_starts_with($remaining, $prefix)) {
+            return substr($remaining, strlen($prefix));
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $selected
+     * @param  list<string>  $expected
+     */
+    private static function choiceSetsMatch(array $selected, array $expected): bool
+    {
+        if (count($selected) !== count($expected)) {
+            return false;
+        }
+
+        $expectedCounts = array_count_values($expected);
+
+        foreach ($selected as $label) {
+            if (($expectedCounts[$label] ?? 0) < 1) {
+                return false;
+            }
+
+            $expectedCounts[$label]--;
+        }
+
+        return true;
     }
 
     private function checkRubricMismatch(FilamentFormUser $entry): bool|Exception

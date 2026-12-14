@@ -75,6 +75,19 @@ function gradedChoiceTest(array $questions, ?array $learnerOrder = null): array
     return [$test, $entry];
 }
 
+/**
+ * @param  list<array<string, mixed>>  $entry
+ * @return list<array<string, mixed>>
+ */
+function entryWithoutFieldIds(array $entry): array
+{
+    return array_map(static function (array $item): array {
+        unset($item['field_id']);
+
+        return $item;
+    }, $entry);
+}
+
 test('a checkbox list answer that contains commas matches the rubric label', function () {
     $correct = 'Start planning early, involve the family, use a transition plan, and coordinate across systems.';
 
@@ -228,4 +241,68 @@ test('a saved option key matches the rubric label for that choice', function () 
     ]);
 
     expect($test->gradeEntry($entry))->toBe(100.0);
+});
+
+test('older entries without a field_id are graded by saved position', function () {
+    $planning = 'Start planning early, involve the family, and coordinate across systems.';
+    $iep = 'Individualized Education Program (IEP)';
+
+    [$test, $entry] = gradedChoiceTest([
+        [
+            'label' => 'Which actions support transition?',
+            'type' => 'Checkbox List',
+            'field_type' => 'CHECKBOX_LIST',
+            'options' => ['Wait until the child is almost 3.', $planning],
+            'rubric' => $planning,
+            'answer' => $planning,
+        ],
+        [
+            'label' => 'Program name',
+            'type' => 'Checkbox List',
+            'field_type' => 'CHECKBOX_LIST',
+            'options' => ['Student Success Program (SSP)', $iep],
+            'rubric' => $iep,
+            'answer' => $iep,
+        ],
+    ]);
+
+    $entry->update([
+        'entry' => entryWithoutFieldIds($entry->entry),
+    ]);
+    $test->rubric->update([
+        'entry' => entryWithoutFieldIds($test->rubric->entry),
+    ]);
+    $test->unsetRelation('rubric');
+
+    expect($test->gradeEntry($entry))->toBe(100.0);
+});
+
+test('older entries without a field_id do not follow a reordered submission', function () {
+    $planning = 'Start planning early, involve the family, and coordinate across systems.';
+    $iep = 'Individualized Education Program (IEP)';
+
+    [$test, $entry] = gradedChoiceTest([
+        [
+            'label' => 'Which actions support transition?',
+            'type' => 'Checkbox List',
+            'field_type' => 'CHECKBOX_LIST',
+            'options' => ['Wait until the child is almost 3.', $planning],
+            'rubric' => $planning,
+            'answer' => $planning,
+        ],
+        [
+            'label' => 'Program name',
+            'type' => 'Checkbox List',
+            'field_type' => 'CHECKBOX_LIST',
+            'options' => ['Student Success Program (SSP)', $iep],
+            'rubric' => $iep,
+            'answer' => $iep,
+        ],
+    ], learnerOrder: [1, 0]);
+
+    $entry->update([
+        'entry' => entryWithoutFieldIds($entry->entry),
+    ]);
+
+    expect($test->gradeEntry($entry))->toBe(0.0);
 });

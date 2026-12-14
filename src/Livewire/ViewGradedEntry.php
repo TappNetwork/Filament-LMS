@@ -86,18 +86,10 @@ class ViewGradedEntry extends Component implements HasForms, HasInfolists
                                 $answer = is_array($data['answer'] ?? null)
                                     ? implode(', ', $data['answer'])
                                     : (string) ($data['answer'] ?? '');
-                                $correctAnswer = is_array($data['correct_answer'] ?? null)
-                                    ? implode(', ', $data['correct_answer'])
-                                    : (string) ($data['correct_answer'] ?? '');
-                                $state = "Your answer: {$answer}";
-
-                                if (! $isCorrect && $correctAnswer !== '') {
-                                    $state .= ". Correct answer: {$correctAnswer}";
-                                }
 
                                 $components[] = TextEntry::make("question_{$question}")
                                     ->label($question)
-                                    ->state($state)
+                                    ->state("Your answer: {$answer}")
                                     ->icon($isCorrect ? 'heroicon-s-check-circle' : 'heroicon-s-x-circle')
                                     ->iconColor($isCorrect ? 'success' : 'danger')
                                     ->columnSpanFull();

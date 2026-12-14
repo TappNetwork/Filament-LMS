@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\DB;
 use Tapp\FilamentFormBuilder\Models\FilamentForm;
 use Tapp\FilamentFormBuilder\Models\FilamentFormField;
 use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
@@ -305,4 +306,57 @@ test('older entries without a field_id do not follow a reordered submission', fu
     ]);
 
     expect($test->gradeEntry($entry))->toBe(0.0);
+});
+
+test('grading a choice question reuses the loaded form and its fields', function () {
+    [$test, $entry] = gradedChoiceTest([
+        [
+            'label' => 'Who attends?',
+            'type' => 'Checkbox List',
+            'field_type' => 'CHECKBOX_LIST',
+            'options' => ['Family Service Coordinator', 'Parent(s)'],
+            'rubric' => 'Parent(s)',
+            'answer' => 'Parent(s)',
+        ],
+    ]);
+
+    $test->load('form.filamentFormFields');
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    expect($test->gradeEntry($entry))->toBe(100.0);
+
+    expect(collect(DB::getQueryLog())->pluck('query')->implode("\n"))
+        ->not->toContain('filament_forms')
+        ->not->toContain('filament_form_fields');
+
+    DB::flushQueryLog();
+
+    expect($test->gradedKeyValueEntry($entry))->toBeArray();
+
+    expect(collect(DB::getQueryLog())->pluck('query')->implode("\n"))
+        ->not->toContain('filament_forms')
+        ->not->toContain('filament_form_fields');
+});
+
+test('grading a text answer does not load the form', function () {
+    [$test, $entry] = gradedChoiceTest([
+        [
+            'label' => 'Short answer',
+            'type' => 'Text Input',
+            'field_type' => 'TEXT',
+            'rubric' => 'Part B',
+            'answer' => 'Part B',
+        ],
+    ]);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    expect($test->gradeEntry($entry))->toBe(100.0);
+
+    expect(collect(DB::getQueryLog())->pluck('query')->implode("\n"))
+        ->not->toContain('filament_forms')
+        ->not->toContain('filament_form_fields');
 });

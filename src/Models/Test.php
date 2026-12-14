@@ -22,6 +22,9 @@ class Test extends Model
 
     protected $guarded = [];
 
+    /** @var array<string, FilamentFormField>|null */
+    private ?array $formFieldsByIdCache = null;
+
     protected $table = 'lms_tests';
 
     public function form(): BelongsTo
@@ -49,11 +52,10 @@ class Test extends Model
         }
 
         $pairs = $this->answerPairs($entry);
-        $fieldsById = $this->formFieldsById();
         $missCount = 0;
 
         foreach ($pairs as [$learnerField, $rubricField]) {
-            if (! $this->answersMatch($learnerField, $rubricField, $fieldsById)) {
+            if (! $this->answersMatch($learnerField, $rubricField)) {
                 $missCount++;
             }
         }
@@ -113,13 +115,12 @@ class Test extends Model
             return $exception;
         }
 
-        $fieldsById = $this->formFieldsById();
         $ret = [];
 
         foreach ($this->answerPairs($entry) as [$learnerField, $rubricField]) {
             $ret[$learnerField['field']] = [
                 'answer' => $learnerField['answer'],
-                'correct' => $this->answersMatch($learnerField, $rubricField, $fieldsById),
+                'correct' => $this->answersMatch($learnerField, $rubricField),
                 'correct_answer' => $rubricField['answer'],
             ];
         }
@@ -130,9 +131,8 @@ class Test extends Model
     /**
      * @param  array<string, mixed>  $learnerField
      * @param  array<string, mixed>  $rubricField
-     * @param  array<string, FilamentFormField>  $fieldsById
      */
-    private function answersMatch(array $learnerField, array $rubricField, array $fieldsById): bool
+    private function answersMatch(array $learnerField, array $rubricField): bool
     {
         $learnerAnswer = self::answerString($learnerField['answer'] ?? '');
         $rubricAnswer = self::answerString($rubricField['answer'] ?? '');
@@ -142,6 +142,7 @@ class Test extends Model
             return $learnerAnswer == $rubricAnswer;
         }
 
+        $fieldsById = $this->formFieldsById();
         $fieldId = $learnerField['field_id'] ?? $rubricField['field_id'] ?? null;
         $options = [];
 
@@ -202,15 +203,21 @@ class Test extends Model
      */
     private function formFieldsById(): array
     {
-        $form = $this->form()->first();
+        if ($this->formFieldsByIdCache !== null) {
+            return $this->formFieldsByIdCache;
+        }
+
+        $form = $this->form;
 
         if (! $form instanceof FilamentForm) {
-            return [];
+            return $this->formFieldsByIdCache = [];
         }
+
+        $form->loadMissing('filamentFormFields');
 
         $fields = [];
 
-        foreach ($form->filamentFormFields()->get() as $field) {
+        foreach ($form->filamentFormFields as $field) {
             if (! $field instanceof FilamentFormField) {
                 continue;
             }
@@ -218,7 +225,7 @@ class Test extends Model
             $fields[(string) $field->getKey()] = $field;
         }
 
-        return $fields;
+        return $this->formFieldsByIdCache = $fields;
     }
 
     private static function answerString(mixed $answer): string

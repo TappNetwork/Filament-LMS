@@ -83,7 +83,9 @@ class ViewGradedEntry extends Component implements HasForms, HasInfolists
                             $components = [];
                             foreach ($gradedResults as $question => $data) {
                                 $isCorrect = $data['correct'] ?? false;
-                                $answer = $data['answer'] ?? '';
+                                $answer = is_array($data['answer'] ?? null)
+                                    ? implode(', ', $data['answer'])
+                                    : (string) ($data['answer'] ?? '');
 
                                 $components[] = TextEntry::make("question_{$question}")
                                     ->label($question)

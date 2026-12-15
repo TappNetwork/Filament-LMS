@@ -72,10 +72,9 @@ class Step extends Page
 
     public function mount($courseSlug, $lessonSlug, $stepSlug)
     {
-        $this->course = Course::where('slug', $courseSlug)->firstOrFail();
+        $this->course = $this->courseForSlug((string) $courseSlug);
         $this->course->loadProgress();
-        $this->lesson = $this->course->lessons->where('slug', $lessonSlug)->firstOrFail();
-        $this->step = $this->lesson->steps->where('slug', $stepSlug)->firstOrFail();
+        $this->assignLessonAndStep((string) $lessonSlug, (string) $stepSlug);
 
         if ($this->course->isEmbeddedPlayer() && $this->step->material_type !== 'test') {
             $launchStep = $this->course->launchStep();
@@ -128,8 +127,7 @@ class Step extends Page
                 // lookups do not stay scoped while the form is saved unscoped.
                 request()->query->remove('primaryCourse');
                 $this->course->loadProgress();
-                $this->lesson = $this->course->lessons->where('slug', $lessonSlug)->firstOrFail();
-                $this->step = $this->lesson->steps->where('slug', $stepSlug)->firstOrFail();
+                $this->assignLessonAndStep((string) $lessonSlug, (string) $stepSlug);
             } else {
                 $this->evaluationPrimaryCourseId = $primaryCourse->id;
 
@@ -208,6 +206,33 @@ class Step extends Page
         }
 
         $this->registerCourseLayout();
+    }
+
+    private function courseForSlug(string $courseSlug): Course
+    {
+        return Course::query()->where('slug', $courseSlug)->firstOr(fn () => abort(404));
+    }
+
+    /**
+     * Resolve the lesson and step from progress already loaded on the course.
+     * Collection::firstOrFail() throws ItemNotFoundException, which is a 500.
+     */
+    private function assignLessonAndStep(string $lessonSlug, string $stepSlug): void
+    {
+        $lesson = $this->course->lessons->firstWhere('slug', $lessonSlug);
+
+        if (! $lesson instanceof Lesson) {
+            abort(404);
+        }
+
+        $step = $lesson->steps->firstWhere('slug', $stepSlug);
+
+        if (! $step instanceof StepModel) {
+            abort(404);
+        }
+
+        $this->lesson = $lesson;
+        $this->step = $step;
     }
 
     protected function getHeaderActions(): array

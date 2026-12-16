@@ -3,9 +3,12 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
+use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 use Tapp\FilamentLms\Http\Controllers\CertificateController;
 use Tapp\FilamentLms\Services\CertificatePdf\BrowsershotCertificatePdfDriver;
+use Tapp\FilamentLms\Services\CertificatePdf\CertificateHtmlAssetInliner;
 use Tapp\FilamentLms\Services\CertificatePdf\CertificatePdfGenerator;
 use Tapp\FilamentLms\Services\CertificatePdf\CloudflareCertificatePdfDriver;
 
@@ -72,7 +75,8 @@ it('resolves the cloudflare and browsershot certificate pdf drivers', function (
     $generator = app(CertificatePdfGenerator::class);
 
     expect($generator->driver('cloudflare'))->toBeInstanceOf(CloudflareCertificatePdfDriver::class)
-        ->and($generator->driver('browsershot'))->toBeInstanceOf(BrowsershotCertificatePdfDriver::class);
+        ->and($generator->driver('browsershot'))->toBeInstanceOf(BrowsershotCertificatePdfDriver::class)
+        ->and(app(CertificatePdfDriver::class))->toBeInstanceOf(CertificatePdfGenerator::class);
 });
 
 it('rejects unknown certificate pdf drivers', function () {
@@ -164,10 +168,12 @@ it('injects a base href into certificate html for pdf rendering', function () {
         ->and($html)->toContain('<head><base href="https://portal.example.test/">');
 });
 
-it('configures browsershot html driver with Letter format, zero margins, landscape and no-sandbox', function () {
+it('configures browsershot to wait for load with an explicit timeout', function () {
     config([
         'filament-lms.certificates.pdf.landscape' => true,
         'filament-lms.certificates.pdf.print_background' => true,
+        'filament-lms.certificates.pdf.browsershot.wait_until' => 'load',
+        'filament-lms.certificates.pdf.browsershot.timeout' => 30,
         'filament-lms.certificates.pdf.browsershot.wait_until_network_idle' => true,
     ]);
 
@@ -185,5 +191,108 @@ it('configures browsershot html driver with Letter format, zero margins, landsca
         ])
         ->and($command['options']['landscape'] ?? false)->toBeTrue()
         ->and($command['options']['printBackground'] ?? false)->toBeTrue()
-        ->and($command['options']['waitUntil'] ?? null)->toBe('networkidle0');
+        ->and($command['options']['waitUntil'] ?? null)->toBe('load')
+        ->and($command['options']['timeout'] ?? null)->toBe(30000);
+});
+
+it('honors an explicit browsershot waitUntil and ignores the old network idle flag', function (string $waitUntil) {
+    config([
+        'filament-lms.certificates.pdf.browsershot.wait_until' => $waitUntil,
+        'filament-lms.certificates.pdf.browsershot.wait_until_network_idle' => true,
+        'filament-lms.certificates.pdf.browsershot.timeout' => 15,
+    ]);
+
+    $command = (new BrowsershotCertificatePdfDriver)
+        ->browsershot('<html></html>')
+        ->createPdfCommand();
+
+    expect($command['options']['waitUntil'] ?? null)->toBe($waitUntil)
+        ->and($command['options']['timeout'] ?? null)->toBe(15000);
+})->with(['networkidle2', 'networkidle0', 'domcontentloaded']);
+
+it('falls back to load when the browsershot waitUntil value is unknown', function () {
+    config([
+        'filament-lms.certificates.pdf.browsershot.wait_until' => 'networkidle9',
+        'filament-lms.certificates.pdf.browsershot.wait_until_network_idle' => true,
+    ]);
+
+    $command = (new BrowsershotCertificatePdfDriver)
+        ->browsershot('<html></html>')
+        ->createPdfCommand();
+
+    expect($command['options']['waitUntil'] ?? null)->toBe('load');
+});
+
+it('inlines a same-host certificate image and does not request it over http', function () {
+    config(['app.url' => 'https://portal.example.test']);
+    Http::preventStrayRequests();
+
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+    $directory = storage_path('app/public/3');
+    if (! is_dir($directory)) {
+        mkdir($directory, 0777, true);
+    }
+    file_put_contents($directory.'/header.png', $png);
+
+    $view = Mockery::mock(View::class);
+    $view->shouldReceive('render')->once()->andReturn(
+        '<html><head></head><body><img src="/storage/3/header.png" alt=""></body></html>'
+    );
+
+    $html = (new CertificateController)->htmlForPdf($view);
+
+    expect($html)->toContain('data:image/png;base64,')
+        ->and($html)->not->toContain('/storage/3/header.png')
+        ->and($html)->toContain('<base href="https://portal.example.test/">');
+});
+
+it('inlines a remote certificate image and drops one that never finishes', function () {
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+
+    Http::fake([
+        'https://cdn.example.test/header.png' => Http::response($png, 200, ['Content-Type' => 'image/png']),
+        'https://cdn.example.test/challenge.png' => Http::response('<html>challenge</html>', 200, ['Content-Type' => 'text/html']),
+    ]);
+
+    $html = app(CertificateHtmlAssetInliner::class)->inline(
+        '<img src="https://cdn.example.test/header.png"><img src="https://cdn.example.test/challenge.png?X-Amz-Signature=secret">'
+    );
+
+    expect($html)->toContain('data:image/png;base64,')
+        ->and($html)->not->toContain('https://cdn.example.test/header.png')
+        ->and($html)->not->toContain('challenge')
+        ->and($html)->not->toContain('X-Amz-Signature')
+        ->and($html)->toContain('data:image/gif;base64,');
+});
+
+it('does not inline a file url outside the public or storage directories', function () {
+    $logged = [];
+    Log::listen(function ($message) use (&$logged): void {
+        $logged[] = $message->message;
+    });
+
+    $html = app(CertificateHtmlAssetInliner::class)->inline('<img src="file:///etc/passwd">');
+
+    expect($html)->not->toContain('root:')
+        ->and($html)->not->toContain('file://')
+        ->and($html)->toContain('data:image/gif;base64,')
+        ->and($logged)->toContain('Certificate PDF left out an asset that could not be inlined.');
+});
+
+it('inlines a css background from the public disk and a file url under storage', function () {
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+    $directory = storage_path('app/public/certificate-inline');
+    if (! is_dir($directory)) {
+        mkdir($directory, 0777, true);
+    }
+    file_put_contents($directory.'/banner.png', $png);
+
+    $path = $directory.'/banner.png';
+    $html = app(CertificateHtmlAssetInliner::class)->inline(
+        '<div style="background-image: url(\'/storage/certificate-inline/banner.png\')"></div><img src="file://'.$path.'">'
+    );
+
+    expect(substr_count($html, 'data:image/png;base64,'))->toBe(2)
+        ->and($html)->not->toContain('file://')
+        ->and($html)->not->toContain('/storage/certificate-inline/banner.png');
 });

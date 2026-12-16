@@ -54,7 +54,15 @@ return [
                 'timeout' => 60,
             ],
             'browsershot' => [
-                'wait_until_network_idle' => true,
+                // load returns when the document finishes. networkidle0 waits
+                // until every connection is idle and times out when a template
+                // image (or a Cloudflare challenge in front of it) never does.
+                // wait_until_network_idle is no longer read.
+                'wait_until' => env('FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL', 'load'),
+                // Seconds. Chromium navigation timeout and the Node process timeout.
+                'timeout' => (int) env('FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT', 30),
+                // Seconds to spend fetching one remote image into a data URI.
+                'inline_remote_timeout' => 5,
             ],
         ],
     ],

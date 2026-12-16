@@ -665,13 +665,19 @@ Published package config (`config/filament-lms.php`):
             'timeout' => 60,
         ],
         'browsershot' => [
-            'wait_until_network_idle' => true,
+            // load, domcontentloaded, networkidle2, or networkidle0.
+            // Default load. networkidle0 times out when an image never finishes.
+            'wait_until' => env('FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL', 'load'),
+            'timeout' => (int) env('FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT', 30),
+            'inline_remote_timeout' => 5,
         ],
     ],
 ],
 ```
 
 **Forge / local Chromium:** leave the driver unset (or set `browsershot`) and keep Node + Puppeteer for Spatie Browsershot. Do not rely on `browsershot` as the production driver on Laravel Cloud.
+
+Template images are inlined as data URIs before either driver renders, so the PDF does not wait on `/storage` or remote media. Browsershot waits for `load` (not `networkidle0`) and gives up after `FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT` seconds (default 30). Optional: `FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL=load`. A published config that still sets `browsershot.wait_until_network_idle` is ignored; set `wait_until` if you need another lifecycle event. If rendering still fails, the learner is sent back to the completion page with an error and the exception is reported.
 
 **Manual visual check:** complete a course, open the certificate HTML in the browser, download the PDF, and confirm landscape layout, backgrounds, and branding match.
 

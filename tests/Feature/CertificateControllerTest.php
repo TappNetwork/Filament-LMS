@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use Filament\Notifications\Notification;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Tapp\FilamentCertificateBuilder\Actions\ResolveSampleCertificateTokensAction;
+use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Support\CertificateBuilder;
 use Tapp\FilamentLms\Tests\TestUser;
@@ -142,6 +145,46 @@ it('forbids another authenticated user from viewing someone elses certificate', 
     $this->actingAs($stranger)
         ->get(route('filament-lms::certificates.show', ['course' => $course->id, 'user' => $owner->id]))
         ->assertForbidden();
+});
+
+it('tells the learner when certificate pdf rendering fails and still reports it', function () {
+    Exceptions::fake();
+
+    $this->app->instance(CertificatePdfDriver::class, new class implements CertificatePdfDriver
+    {
+        public function pdf(string $html): string
+        {
+            throw new RuntimeException('Navigation timeout of 30000 ms exceeded');
+        }
+    });
+
+    $user = TestUser::query()->create([
+        'name' => 'Ronisha Parker',
+        'email' => 'esc2480@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $course = Course::factory()->create([
+        'name' => 'Health Literacy Training Fall 2025',
+    ]);
+
+    $course->users()->attach($user->id, ['completed_at' => now()]);
+
+    $this->actingAs($user)
+        ->from('/lms/health-literacy-training-fall-2025/completed')
+        ->get(route('filament-lms::certificates.download', $course))
+        ->assertRedirect('/lms/health-literacy-training-fall-2025/completed');
+
+    Notification::assertNotified(
+        Notification::make()
+            ->danger()
+            ->title('We couldn\'t download your certificate')
+            ->body('The certificate PDF didn\'t finish generating. Please try again in a moment.'),
+    );
+
+    Exceptions::assertReported(function (RuntimeException $exception): bool {
+        return str_contains($exception->getMessage(), 'Navigation timeout of 30000 ms exceeded');
+    });
 });
 
 it('forbids download when the user has not completed the course', function () {

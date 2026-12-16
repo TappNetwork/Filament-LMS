@@ -37,20 +37,20 @@ function courseWithTextStep(): array
 {
     $suffix = uniqid();
     $course = Course::factory()->create([
-        'name' => 'Family Support Specialist Onboarding '.$suffix,
-        'slug' => 'family-support-specialist-onboarding-training-'.$suffix,
-        'external_id' => 'family_support_specialist_onboarding_training_'.$suffix,
+        'name' => 'Example course '.$suffix,
+        'slug' => 'example-course-'.$suffix,
+        'external_id' => 'example_course_'.$suffix,
     ]);
     $lesson = Lesson::factory()->create([
         'course_id' => $course->id,
-        'name' => 'Home visiting',
-        'slug' => 'home-visiting-'.$suffix,
+        'name' => 'Example lesson',
+        'slug' => 'example-lesson-'.$suffix,
         'order' => 1,
     ]);
-    $step = Step::factory()->withoutMaterial()->withText('Delaware family support hub')->create([
+    $step = Step::factory()->withoutMaterial()->withText('Example step text')->create([
         'lesson_id' => $lesson->id,
-        'name' => 'Home visiting app',
-        'slug' => 'home-visiting-app-delaware-family-support-hub-'.$suffix,
+        'name' => 'Example step',
+        'slug' => 'example-step-'.$suffix,
         'order' => 1,
     ]);
 
@@ -105,7 +105,7 @@ it('renders a valid course lesson and step', function () {
         ->assertSee($course->name)
         ->assertSee($lesson->name)
         ->assertSee($step->name)
-        ->assertSee('Delaware family support hub');
+        ->assertSee('Example step text');
 });
 
 it('returns 404 for an unknown course on the completed page', function () {

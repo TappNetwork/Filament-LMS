@@ -157,7 +157,7 @@ Tagged from `4.x` at `e6c16e9`.
 
 ### Fixed
 
-* Certificate PDF downloads no longer wait for `networkidle0`. Template images are inlined as data URIs, Browsershot waits for `load` with an explicit timeout, and a failed render redirects the learner back with an error instead of a 500. The exception is still reported.
+* Certificate PDF downloads no longer wait for `networkidle0`. Template images in `<img src>` and CSS are inlined as data URIs. Private, loopback, and link-local hosts are not fetched. Browsershot waits for `load` with an explicit timeout. An image that cannot be inlined, or a render that still throws, is reported and the learner is sent back with an error instead of a 500.
 
 ### Changed
 

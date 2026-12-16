@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
 use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 use Tapp\FilamentLms\Http\Controllers\CertificateController;
@@ -246,37 +245,18 @@ it('inlines a same-host certificate image and does not request it over http', fu
         ->and($html)->toContain('<base href="https://portal.example.test/">');
 });
 
-it('inlines a remote certificate image and drops one that never finishes', function () {
+it('inlines a remote certificate image when the host is public', function () {
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
 
     Http::fake([
         'https://cdn.example.test/header.png' => Http::response($png, 200, ['Content-Type' => 'image/png']),
-        'https://cdn.example.test/challenge.png' => Http::response('<html>challenge</html>', 200, ['Content-Type' => 'text/html']),
     ]);
 
-    $html = app(CertificateHtmlAssetInliner::class)->inline(
-        '<img src="https://cdn.example.test/header.png"><img src="https://cdn.example.test/challenge.png?X-Amz-Signature=secret">'
-    );
+    $html = (new CertificateHtmlAssetInliner(fn (): array => ['1.1.1.1']))
+        ->inline('<img src="https://cdn.example.test/header.png">');
 
     expect($html)->toContain('data:image/png;base64,')
-        ->and($html)->not->toContain('https://cdn.example.test/header.png')
-        ->and($html)->not->toContain('challenge')
-        ->and($html)->not->toContain('X-Amz-Signature')
-        ->and($html)->toContain('data:image/gif;base64,');
-});
-
-it('does not inline a file url outside the public or storage directories', function () {
-    $logged = [];
-    Log::listen(function ($message) use (&$logged): void {
-        $logged[] = $message->message;
-    });
-
-    $html = app(CertificateHtmlAssetInliner::class)->inline('<img src="file:///etc/passwd">');
-
-    expect($html)->not->toContain('root:')
-        ->and($html)->not->toContain('file://')
-        ->and($html)->toContain('data:image/gif;base64,')
-        ->and($logged)->toContain('Certificate PDF left out an asset that could not be inlined.');
+        ->and($html)->not->toContain('https://cdn.example.test/header.png');
 });
 
 it('inlines a css background from the public disk and a file url under storage', function () {

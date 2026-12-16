@@ -161,21 +161,21 @@ it('tells the learner when certificate pdf rendering fails and still reports it'
     });
 
     $user = TestUser::query()->create([
-        'name' => 'Ronisha Parker',
-        'email' => 'esc2480@example.com',
+        'name' => 'Jane Learner',
+        'email' => 'jane-download@example.com',
         'password' => bcrypt('password'),
     ]);
 
     $course = Course::factory()->create([
-        'name' => 'Health Literacy Training Fall 2025',
+        'name' => 'Sample Course',
     ]);
 
     $course->users()->attach($user->id, ['completed_at' => now()]);
 
     $this->actingAs($user)
-        ->from('/lms/health-literacy-training-fall-2025/completed')
+        ->from('/lms/sample-course/completed')
         ->get(route('filament-lms::certificates.download', $course))
-        ->assertRedirect('/lms/health-literacy-training-fall-2025/completed');
+        ->assertRedirect('/lms/sample-course/completed');
 
     Notification::assertNotified(
         Notification::make()
@@ -212,13 +212,13 @@ it('tells the learner when a certificate image cannot be inlined', function () {
     });
 
     $user = TestUser::query()->create([
-        'name' => 'Ronisha Parker',
-        'email' => 'inline-fail@example.com',
+        'name' => 'Alex Learner',
+        'email' => 'alex-download@example.com',
         'password' => bcrypt('password'),
     ]);
 
     $course = Course::factory()->create([
-        'name' => 'Health Literacy Training Fall 2025',
+        'name' => 'Sample Course',
     ]);
     $course->users()->attach($user->id, ['completed_at' => now()]);
 
@@ -232,9 +232,9 @@ it('tells the learner when a certificate image cannot be inlined', function () {
         ->toMediaCollection('header');
 
     $this->actingAs($user)
-        ->from('/lms/health-literacy-training-fall-2025/completed')
+        ->from('/lms/sample-course/completed')
         ->get(route('filament-lms::certificates.download', $course))
-        ->assertRedirect('/lms/health-literacy-training-fall-2025/completed');
+        ->assertRedirect('/lms/sample-course/completed');
 
     Notification::assertNotified(
         Notification::make()

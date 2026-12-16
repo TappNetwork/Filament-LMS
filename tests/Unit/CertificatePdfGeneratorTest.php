@@ -227,7 +227,7 @@ it('inlines a same-host certificate image and does not request it over http', fu
     Http::preventStrayRequests();
 
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
-    $directory = storage_path('app/public/3');
+    $directory = storage_path('app/public/sample');
     if (! is_dir($directory)) {
         mkdir($directory, 0777, true);
     }
@@ -235,13 +235,13 @@ it('inlines a same-host certificate image and does not request it over http', fu
 
     $view = Mockery::mock(View::class);
     $view->shouldReceive('render')->once()->andReturn(
-        '<html><head></head><body><img src="/storage/3/header.png" alt=""></body></html>'
+        '<html><head></head><body><img src="/storage/sample/header.png" alt=""></body></html>'
     );
 
     $html = (new CertificateController)->htmlForPdf($view);
 
     expect($html)->toContain('data:image/png;base64,')
-        ->and($html)->not->toContain('/storage/3/header.png')
+        ->and($html)->not->toContain('/storage/sample/header.png')
         ->and($html)->toContain('<base href="https://portal.example.test/">');
 });
 

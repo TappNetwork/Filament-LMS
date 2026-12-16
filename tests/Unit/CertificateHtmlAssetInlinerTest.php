@@ -161,11 +161,11 @@ it('posts inlined certificate html to the cloudflare driver', function () {
         'filament-lms.certificates.pdf.cloudflare.account_id' => 'acct-123',
     ]);
 
-    writeCertificateAsset('3/header.png', certificatePng());
+    writeCertificateAsset('sample/header.png', certificatePng());
 
     $view = Mockery::mock(View::class);
     $view->shouldReceive('render')->once()->andReturn(
-        '<html><head></head><body><img src="/storage/3/header.png" alt=""></body></html>'
+        '<html><head></head><body><img src="/storage/sample/header.png" alt=""></body></html>'
     );
 
     $html = (new CertificateController)->htmlForPdf($view);
@@ -183,6 +183,6 @@ it('posts inlined certificate html to the cloudflare driver', function () {
 
         return $request->url() === 'https://api.cloudflare.com/client/v4/accounts/acct-123/browser-rendering/pdf'
             && str_contains($body, 'data:image/png;base64,')
-            && ! str_contains($body, '/storage/3/header.png');
+            && ! str_contains($body, '/storage/sample/header.png');
     });
 });

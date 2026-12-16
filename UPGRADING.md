@@ -58,6 +58,8 @@ CLOUDFLARE_ACCOUNT_ID=...
 
 4. Explicit override always wins: `FILAMENT_LMS_CERTIFICATE_PDF_DRIVER=browsershot` or `cloudflare`.
 
+5. Browsershot no longer waits for `networkidle0`. The default is `wait_until` = `load`, with a 30 second timeout (`FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT`). Template images are inlined, so a published `browsershot.wait_until_network_idle = true` is ignored and does not need to be deleted. No env change is required. Set `FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL` only to opt into `domcontentloaded`, `networkidle2`, or `networkidle0`. An image that cannot be inlined fails that download instead of rendering a blank image.
+
 The in-browser certificate HTML route is unchanged.
 
 ## Award certificates → certificate templates

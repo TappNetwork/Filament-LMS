@@ -155,6 +155,10 @@ Tagged from `4.x` at `e6c16e9`.
 
 ## Unreleased
 
+### Fixed
+
+* Certificate PDF downloads no longer wait for `networkidle0`. Template images in `<img src>` and CSS are inlined as data URIs. Private, loopback, and link-local hosts are not fetched. Browsershot waits for `load` with an explicit timeout. An image that cannot be inlined, or a render that still throws, is reported and the learner is sent back with an error instead of a 500.
+
 ### Changed
 
 * Certificate PDF downloads can use Cloudflare Browser Rendering (same HTML as the in-browser certificate view) without requiring Puppeteer on Laravel Cloud. **Default remains browsershot** so existing Forge/sites need zero env changes.

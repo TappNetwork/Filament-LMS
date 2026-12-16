@@ -54,7 +54,21 @@ return [
                 'timeout' => 60,
             ],
             'browsershot' => [
-                'wait_until_network_idle' => true,
+                // load returns when the document finishes. networkidle0 waits
+                // until every connection is idle and times out when a template
+                // image (or a Cloudflare challenge in front of it) never does.
+                // wait_until_network_idle is no longer read.
+                'wait_until' => env('FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL', 'load'),
+                // Seconds. Chromium navigation timeout and the Node process timeout.
+                'timeout' => (int) env('FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT', 30),
+            ],
+            // Shared by Browsershot and Cloudflare. max_total_bytes caps the
+            // data-URI text embedded in the HTML, well under Cloudflare's 50 MB
+            // Browser Rendering request limit.
+            'inline' => [
+                'max_bytes' => 5_000_000,
+                'max_total_bytes' => 20_000_000,
+                'remote_timeout' => 5,
             ],
         ],
     ],

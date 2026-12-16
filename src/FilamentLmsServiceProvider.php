@@ -24,6 +24,7 @@ use Tapp\FilamentLms\Console\Commands\LmsMcpTokenCommand;
 use Tapp\FilamentLms\Console\Commands\MigrateAwardsToCertificateTemplatesCommand;
 use Tapp\FilamentLms\Console\Commands\ReconcileUserGroupMemberships;
 use Tapp\FilamentLms\Console\Commands\UpgradeAwardsCommand;
+use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 use Tapp\FilamentLms\Http\Middleware\EnsureLmsMcpAdmin;
 use Tapp\FilamentLms\Livewire\DocumentStep;
 use Tapp\FilamentLms\Livewire\FormStep;
@@ -42,6 +43,7 @@ use Tapp\FilamentLms\Models\CourseUserGroup;
 use Tapp\FilamentLms\Observers\CourseUserGroupObserver;
 use Tapp\FilamentLms\Observers\UserGroupMembershipUserObserver;
 use Tapp\FilamentLms\Pages\CreateTestEntry;
+use Tapp\FilamentLms\Services\CertificatePdf\CertificatePdfGenerator;
 use Tapp\FilamentLms\UserGroups\UserGroupCriteriaRegistry;
 
 class FilamentLmsServiceProvider extends PackageServiceProvider
@@ -111,6 +113,10 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
 
     public function packageBooted()
     {
+        // The download route asks for the driver interface. The generator picks
+        // browsershot or cloudflare; tests can bind a fake in its place.
+        $this->app->bind(CertificatePdfDriver::class, CertificatePdfGenerator::class);
+
         // Load migrations for Orchestra Testbench
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
 

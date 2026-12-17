@@ -1,0 +1,213 @@
+<?php
+
+use Livewire\Livewire;
+use Tapp\FilamentFormBuilder\Models\FilamentForm;
+use Tapp\FilamentFormBuilder\Models\FilamentFormField;
+use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
+use Tapp\FilamentLms\Livewire\TestStep;
+use Tapp\FilamentLms\Models\Course;
+use Tapp\FilamentLms\Models\Lesson;
+use Tapp\FilamentLms\Models\Step;
+use Tapp\FilamentLms\Models\StepUser;
+use Tapp\FilamentLms\Models\Test;
+use Tapp\FilamentLms\Tests\TestUser;
+
+/**
+ * @return array{user: TestUser, course: Course, step: Step, entry: FilamentFormUser}
+ */
+function makeScoredTestAttempt(
+    int $correctAnswers,
+    int $questionCount = 5,
+    ?int $requiredPercentage = 80,
+    bool $requirePerfectScore = false,
+): array {
+    $suffix = uniqid();
+
+    $user = TestUser::create([
+        'name' => 'Learner '.$suffix,
+        'email' => 'learner-'.$suffix.'@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $author = TestUser::create([
+        'name' => 'Author '.$suffix,
+        'email' => 'author-'.$suffix.'@example.com',
+        'password' => bcrypt('password'),
+    ]);
+
+    $course = Course::factory()->create([
+        'name' => 'Score Course '.$suffix,
+        'required_test_percentage' => $requiredPercentage,
+    ]);
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+
+    $reviewStep = Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 1,
+        'name' => 'Review Material',
+        'material_type' => 'document',
+        'material_id' => null,
+    ]);
+
+    $form = FilamentForm::create([
+        'name' => 'Score Form '.$suffix,
+        'slug' => 'score-form-'.$suffix,
+    ]);
+
+    $rubricEntry = [];
+    $learnerEntry = [];
+
+    for ($index = 1; $index <= $questionCount; $index++) {
+        FilamentFormField::create([
+            'filament_form_id' => $form->id,
+            'field' => 'question'.$index,
+            'label' => 'Question '.$index,
+            'type' => 'TEXT',
+            'required' => true,
+            'order' => $index,
+        ]);
+
+        $rubricEntry[] = ['field' => 'question'.$index, 'type' => 'Text', 'answer' => 'Correct '.$index];
+        $learnerEntry[] = [
+            'field' => 'question'.$index,
+            'type' => 'Text',
+            'answer' => $index <= $correctAnswers ? 'Correct '.$index : 'Wrong '.$index,
+        ];
+    }
+
+    $test = Test::create([
+        'name' => 'Score Quiz '.$suffix,
+        'filament_form_id' => $form->id,
+    ]);
+
+    $rubric = FilamentFormUser::create([
+        'filament_form_id' => $form->id,
+        'user_id' => $author->id,
+        'entry' => $rubricEntry,
+    ]);
+
+    $test->update(['filament_form_user_id' => $rubric->id]);
+
+    $step = Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 2,
+        'name' => 'Test Step',
+        'material_type' => 'test',
+        'material_id' => $test->id,
+        'retry_step_id' => $reviewStep->id,
+        'require_perfect_score' => $requirePerfectScore,
+    ]);
+
+    $entry = FilamentFormUser::create([
+        'filament_form_id' => $form->id,
+        'user_id' => $user->id,
+        'entry' => $learnerEntry,
+    ]);
+
+    return [
+        'user' => $user,
+        'course' => $course,
+        'step' => $step,
+        'entry' => $entry,
+    ];
+}
+
+test('a score below the course percentage blocks the step and tells the learner the required score', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 3);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertSee('You scored 60%. You need at least 80% before you can continue. Review the material or retake the test.')
+        ->assertSee('This course requires an overall test average of at least 80% to receive your certificate.')
+        ->assertSee('Review Material')
+        ->assertSee('Retake Test')
+        ->assertDontSee("You didn't get a perfect score")
+        ->assertDontSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->toBeNull();
+});
+
+test('a score that meets the course percentage can continue without mentioning a perfect score', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 4);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertSee('You scored 80%. You met the 80% requirement.')
+        ->assertSee('Review Material')
+        ->assertSee('Retake Test')
+        ->assertSee('next-button')
+        ->assertDontSee("You didn't get a perfect score")
+        ->assertDontSee('before you can continue')
+        ->assertDontSee('Retaking this test now may help you meet that requirement.');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull();
+});
+
+test('a perfect score shows no extra score message', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 5);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertDontSee('You scored')
+        ->assertDontSee("You didn't get a perfect score")
+        ->assertSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull();
+});
+
+test('an imperfect score can continue when the course has no required percentage', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 3, requiredPercentage: null);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertDontSee("You didn't get a perfect score")
+        ->assertDontSee('You met the')
+        ->assertSee('Review Material')
+        ->assertSee('Retake Test')
+        ->assertSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull();
+});
+
+test('require perfect score still blocks anything under 100 percent', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 4, requirePerfectScore: true);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertSee('You must answer all questions correctly to proceed.')
+        ->assertDontSee('You scored')
+        ->assertDontSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->toBeNull();
+});
+
+test('opening a test that is already below the course percentage clears the previous completion', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 2, questionCount: 3);
+
+    $attempt['course']->users()->attach($attempt['user']->id, ['completed_at' => now()]);
+
+    StepUser::create([
+        'user_id' => $attempt['user']->id,
+        'step_id' => $attempt['step']->id,
+        'completed_at' => now(),
+    ]);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->assertSee('You scored 66.67%. You need at least 80% before you can continue. Review the material or retake the test.')
+        ->assertDontSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->toBeNull()
+        ->and($attempt['course']->fresh()->completedByUserAt($attempt['user']->id))->toBeNull();
+});

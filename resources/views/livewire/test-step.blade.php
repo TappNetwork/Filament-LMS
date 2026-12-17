@@ -51,17 +51,19 @@
                     </div>
                 </div>
             </x-filament::section>
-        @elseif($testGrade !== null && $testGrade < 100.0)
+        @elseif($this->showScoreActions())
             <x-filament::section class="mt-6">
                 <div class="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-4">
-                    <p class="text-sm text-gray-700 dark:text-gray-300">
-                        You didn't get a perfect score. You can continue or retake the test.
-                        @if($step->lesson->course->required_test_percentage !== null)
-                            <br><br>
-                            <strong>Note:</strong> This course requires an overall test average of at least {{ $step->lesson->course->required_test_percentage }}% to receive your certificate. Retaking this test now may help you meet that requirement.
-                        @endif
-                    </p>
-                    <div class="mt-3 flex gap-3">
+                    @if($this->scoreMessage())
+                        <p class="text-sm text-gray-700 dark:text-gray-300">
+                            {{ $this->scoreMessage() }}
+                            @if($this->showCertificateRequirementNote())
+                                <br><br>
+                                <strong>Note:</strong> This course requires an overall test average of at least {{ $this->requiredTestPercentage() }}% to receive your certificate.
+                            @endif
+                        </p>
+                    @endif
+                    <div @class(['flex gap-3', 'mt-3' => $this->scoreMessage()])>
                         @if($step->retryStep)
                             <x-filament::button
                                 tag="a"
@@ -86,5 +88,7 @@
         @livewire('create-test-entry', ['test' => $test])
     @endif
 
-    <x-filament-lms::next-button :disabled="!$step->is_optional && (!$entry || ($step->require_perfect_score && !$testPassed))" />
+    @if($this->showNextButton())
+        <x-filament-lms::next-button :disabled="$this->nextButtonDisabled()" />
+    @endif
 </div> 

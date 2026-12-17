@@ -51,19 +51,19 @@
                     </div>
                 </div>
             </x-filament::section>
-        @elseif($this->showScoreActions())
+        @elseif($gradingNotice || $this->showScoreActions())
             <x-filament::section class="mt-6">
                 <div class="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-4">
-                    @if($this->scoreMessage())
+                    @if($gradingNotice || $this->scoreMessage())
                         <p class="text-sm text-gray-700 dark:text-gray-300">
-                            {{ $this->scoreMessage() }}
+                            {{ $gradingNotice ?: $this->scoreMessage() }}
                             @if($this->showCertificateRequirementNote())
                                 <br><br>
                                 <strong>Note:</strong> This course requires an overall test average of at least {{ $this->requiredTestPercentage() }}% to receive your certificate.
                             @endif
                         </p>
                     @endif
-                    <div @class(['flex gap-3', 'mt-3' => $this->scoreMessage()])>
+                    <div @class(['flex gap-3', 'mt-3' => $gradingNotice || $this->scoreMessage()])>
                         @if($step->retryStep)
                             <x-filament::button
                                 tag="a"

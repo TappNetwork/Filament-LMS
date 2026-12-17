@@ -10,6 +10,7 @@ use Tapp\FilamentLms\Models\Lesson;
 use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Models\StepUser;
 use Tapp\FilamentLms\Models\Test;
+use Tapp\FilamentLms\Pages\Step as CourseStepPage;
 use Tapp\FilamentLms\Tests\TestUser;
 
 /**
@@ -20,6 +21,8 @@ function makeScoredTestAttempt(
     int $questionCount = 5,
     ?int $requiredPercentage = 80,
     bool $requirePerfectScore = false,
+    bool $withRubric = true,
+    bool $withQuestions = true,
 ): array {
     $suffix = uniqid();
 
@@ -56,6 +59,7 @@ function makeScoredTestAttempt(
 
     $rubricEntry = [];
     $learnerEntry = [];
+    $questionCount = $withQuestions ? $questionCount : 0;
 
     for ($index = 1; $index <= $questionCount; $index++) {
         FilamentFormField::create([
@@ -80,13 +84,15 @@ function makeScoredTestAttempt(
         'filament_form_id' => $form->id,
     ]);
 
-    $rubric = FilamentFormUser::create([
-        'filament_form_id' => $form->id,
-        'user_id' => $author->id,
-        'entry' => $rubricEntry,
-    ]);
+    if ($withRubric) {
+        $rubric = FilamentFormUser::create([
+            'filament_form_id' => $form->id,
+            'user_id' => $author->id,
+            'entry' => $rubricEntry,
+        ]);
 
-    $test->update(['filament_form_user_id' => $rubric->id]);
+        $test->update(['filament_form_user_id' => $rubric->id]);
+    }
 
     $step = Step::factory()->create([
         'lesson_id' => $lesson->id,
@@ -191,7 +197,7 @@ test('require perfect score still blocks anything under 100 percent', function (
     expect($attempt['step']->fresh()->completed_at)->toBeNull();
 });
 
-test('opening a test that is already below the course percentage clears the previous completion', function () {
+test('opening a finished test below the course percentage keeps the existing completion', function () {
     $attempt = makeScoredTestAttempt(correctAnswers: 2, questionCount: 3);
 
     $attempt['course']->users()->attach($attempt['user']->id, ['completed_at' => now()]);
@@ -205,9 +211,82 @@ test('opening a test that is already below the course percentage clears the prev
     $this->actingAs($attempt['user']);
 
     Livewire::test(TestStep::class, ['step' => $attempt['step']])
-        ->assertSee('You scored 66.67%. You need at least 80% before you can continue. Review the material or retake the test.')
-        ->assertDontSee('next-button');
+        ->assertDontSee('before you can continue')
+        ->assertSee('next-button');
 
-    expect($attempt['step']->fresh()->completed_at)->toBeNull()
-        ->and($attempt['course']->fresh()->completedByUserAt($attempt['user']->id))->toBeNull();
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull()
+        ->and($attempt['course']->fresh()->completedByUserAt($attempt['user']->id))->not->toBeNull();
+});
+
+test('a required percentage of zero accepts any score without a requirement message', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 3, requiredPercentage: 0);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertDontSee('0% requirement')
+        ->assertDontSee('before you can continue')
+        ->assertSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull();
+});
+
+test('a test with no answer key can still be continued', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 1, questionCount: 1, requiredPercentage: null, withRubric: false);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertSee("This test can't be graded yet.")
+        ->assertSee('next-button')
+        ->assertDontSee('before you can continue');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull();
+});
+
+test('a test with no gradeable questions can still be continued', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 0, questionCount: 0, withQuestions: false);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->call('entrySaved', $attempt['entry'])
+        ->assertSee('This test has no questions to grade.')
+        ->assertSee('next-button')
+        ->assertDontSee('before you can continue');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull();
+});
+
+test('the step page refuses to complete a failed test', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 1, questionCount: 2);
+    $user = $attempt['user'];
+    $testStep = $attempt['step'];
+
+    $testStep->retryStep->complete($user);
+
+    $nextStep = Step::factory()->create([
+        'lesson_id' => $testStep->lesson_id,
+        'order' => 3,
+        'name' => 'After Test',
+        'material_type' => null,
+        'material_id' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    $page = new CourseStepPage;
+    $page->step = $testStep;
+    $page->course = $attempt['course'];
+    $page->lesson = $testStep->lesson;
+
+    expect($user->canAccessStep($nextStep))->toBeFalse();
+
+    $response = $page->complete();
+
+    expect($response)->toBeNull()
+        ->and($testStep->fresh()->completed_at)->toBeNull()
+        ->and($user->canAccessStep($nextStep->fresh()))->toBeFalse();
 });

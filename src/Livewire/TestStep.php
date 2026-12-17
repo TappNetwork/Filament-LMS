@@ -20,6 +20,8 @@ class TestStep extends Component
 
     public ?float $testGrade = null;
 
+    public ?string $gradingNotice = null;
+
     public ?FilamentFormUser $entry = null;
 
     protected $listeners = ['entrySaved'];
@@ -42,11 +44,6 @@ class TestStep extends Component
 
         if ($this->entry) {
             $this->checkTestResults();
-
-            if (! $this->testPassed) {
-                $this->testCompleted = false;
-                $this->revertUnpassedStep();
-            }
         }
     }
 
@@ -87,6 +84,7 @@ class TestStep extends Component
         $this->entry = null;
         $this->testPassed = false;
         $this->testGrade = null;
+        $this->gradingNotice = null;
         $this->testCompleted = false;
 
         // Reset step completion if it was marked as completed
@@ -104,22 +102,15 @@ class TestStep extends Component
         if (! $this->entry) {
             $this->testPassed = false;
             $this->testGrade = null;
+            $this->gradingNotice = null;
 
             return;
         }
 
-        $grade = $this->test->gradeEntry($this->entry);
-
-        // Check if grade is an Exception (error)
-        if ($grade instanceof \Exception) {
-            $this->testPassed = false;
-            $this->testGrade = null;
-
-            return;
-        }
-
-        $this->testGrade = $grade;
-        $this->testPassed = $this->scoreMeetsRequirement($grade);
+        $assessment = $this->test->progressAssessment($this->entry, $this->step);
+        $this->testPassed = $assessment['passed'];
+        $this->testGrade = $assessment['grade'];
+        $this->gradingNotice = $assessment['notice'];
     }
 
     public function formattedTestGrade(): string
@@ -148,9 +139,13 @@ class TestStep extends Component
             return null;
         }
 
+        if ($this->step->completed_at && ! $this->testPassed) {
+            return null;
+        }
+
         $requiredPercentage = $this->requiredTestPercentage();
 
-        if ($requiredPercentage === null) {
+        if ($requiredPercentage === null || $requiredPercentage === 0) {
             return null;
         }
 
@@ -187,7 +182,7 @@ class TestStep extends Component
 
     public function showNextButton(): bool
     {
-        if ($this->step->is_optional || $this->entry === null) {
+        if ($this->step->is_optional || $this->entry === null || $this->step->completed_at) {
             return true;
         }
 
@@ -196,39 +191,20 @@ class TestStep extends Component
 
     public function nextButtonDisabled(): bool
     {
-        return ! $this->step->is_optional && ($this->entry === null || ! $this->testPassed);
-    }
-
-    private function scoreMeetsRequirement(float $grade): bool
-    {
-        if ($this->step->require_perfect_score) {
-            return $grade === 100.0;
+        if ($this->step->is_optional || $this->step->completed_at) {
+            return false;
         }
 
-        $requiredPercentage = $this->requiredTestPercentage();
-
-        if ($requiredPercentage === null) {
-            return true;
-        }
-
-        return $grade >= (float) $requiredPercentage;
+        return $this->entry === null || ! $this->testPassed;
     }
 
     private function revertUnpassedStep(): void
     {
-        if ($this->step->completed_at) {
-            $this->step->progress()->delete();
-            $this->step->unsetRelation('progress');
-        }
-
-        $userId = Auth::id();
-
-        if ($userId === null) {
+        if (! $this->step->completed_at) {
             return;
         }
 
-        $this->step->lesson->course->users()->updateExistingPivot($userId, [
-            'completed_at' => null,
-        ]);
+        $this->step->progress()->delete();
+        $this->step->unsetRelation('progress');
     }
 }

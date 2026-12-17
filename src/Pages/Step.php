@@ -323,6 +323,15 @@ class Step extends Page
     #[On('complete-step')]
     public function complete(bool $completeStep = true)
     {
+        if ($completeStep && ! $this->step->completed_at && ! $this->step->testProgressAllowsCompletion()) {
+            Notification::make()
+                ->warning()
+                ->title('You need a higher score before you can continue.')
+                ->send();
+
+            return null;
+        }
+
         // Form steps may already complete the model before dispatching this event.
         $nextStep = $completeStep
             ? $this->step->complete(evaluationPrimaryCourseId: $this->evaluationPrimaryCourseId)

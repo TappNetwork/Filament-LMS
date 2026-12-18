@@ -9,8 +9,8 @@ use Tapp\FilamentLms\Tests\Fakes\FakeCertificateLayout;
 it('applies award copy and course-name visibility to a layout', function () {
     $blueprint = new AwardCertificateBlueprint(
         key: 'decan',
-        label: 'Delaware Contraceptive Access Network',
-        templateName: 'Delaware Contraceptive Access Network Certificate',
+        label: 'Example Health Network',
+        templateName: 'Example Health Network Certificate',
         logoPaths: ['/img/logo.png'],
         certifyingLine: 'AWARDED TO:',
         completedLine: '',
@@ -75,8 +75,8 @@ it('applies award copy and course-name visibility to a layout', function () {
 it('keeps awarded-to text from overlapping the recipient name when a header is applied', function () {
     $blueprint = new AwardCertificateBlueprint(
         key: 'decan',
-        label: 'Delaware Contraceptive Access Network',
-        templateName: 'Delaware Contraceptive Access Network Certificate',
+        label: 'Example Health Network',
+        templateName: 'Example Health Network Certificate',
         logoPaths: [],
         certifyingLine: 'AWARDED TO:',
         completedLine: '',

@@ -133,7 +133,7 @@ function createEmbeddedScormCourseWithTest(string $email, bool $withTest = true)
         FilamentFormField::query()->create([
             'filament_form_id' => $form->id,
             'field' => 'capital',
-            'label' => 'Capital of Delaware',
+            'label' => 'Capital of Example',
             'type' => 'TEXT',
             'required' => true,
             'order' => 1,
@@ -286,7 +286,7 @@ test('embedded scorm test step opens without redirect and other steps still retu
     $testComponent->mount($testStep);
 
     expect($testComponent->test->name)->toBe('Knowledge Check')
-        ->and($testComponent->test->form->filamentFormFields->first()?->label)->toBe('Capital of Delaware');
+        ->and($testComponent->test->form->filamentFormFields->first()?->label)->toBe('Capital of Example');
 
     $otherPage = app(StepPage::class);
     $response = $otherPage->mount($courseData['course']->slug, $courseData['lesson']->slug, $otherStep->slug);

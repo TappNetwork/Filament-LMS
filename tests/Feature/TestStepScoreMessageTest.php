@@ -290,3 +290,32 @@ test('the step page refuses to complete a failed test', function () {
         ->and($testStep->fresh()->completed_at)->toBeNull()
         ->and($user->canAccessStep($nextStep->fresh()))->toBeFalse();
 });
+
+test('a perfect score requirement with no minimum percentage does not mention zero percent', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 4, requiredPercentage: 0, requirePerfectScore: true);
+
+    $this->actingAs($attempt['user']);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']])
+        ->assertSee('You must answer all questions correctly to proceed.')
+        ->assertDontSee('at least 0%')
+        ->assertDontSee('next-button');
+});
+
+test('opening a completed test that can no longer be graded keeps the completion', function () {
+    $attempt = makeScoredTestAttempt(correctAnswers: 5);
+    $user = $attempt['user'];
+
+    $attempt['step']->complete($user);
+    $attempt['course']->users()->attach($user->id, ['completed_at' => now()]);
+    $attempt['step']->material->update(['filament_form_user_id' => null]);
+
+    $this->actingAs($user);
+
+    Livewire::test(TestStep::class, ['step' => $attempt['step']->fresh()])
+        ->assertSee("This test can't be graded yet.")
+        ->assertSee('next-button');
+
+    expect($attempt['step']->fresh()->completed_at)->not->toBeNull()
+        ->and($attempt['course']->fresh()->completedByUserAt($user->id))->not->toBeNull();
+});

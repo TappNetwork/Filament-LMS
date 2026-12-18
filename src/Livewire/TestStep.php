@@ -49,7 +49,18 @@ class TestStep extends Component
 
     public function render()
     {
-        return view('filament-lms::livewire.test-step');
+        $scoreMessage = $this->scoreMessage();
+        $requiredTestPercentage = $this->requiredTestPercentage();
+
+        return view('filament-lms::livewire.test-step', [
+            'scoreMessage' => $scoreMessage,
+            'showScoreActions' => $this->showScoreActions(),
+            'showCertificateRequirementNote' => $scoreMessage !== null && ! $this->testPassed,
+            'requiredTestPercentage' => $requiredTestPercentage,
+            'showOverallRequirementNote' => $requiredTestPercentage !== null && $requiredTestPercentage > 0,
+            'showNextButton' => $this->showNextButton(),
+            'nextButtonDisabled' => $this->nextButtonDisabled(),
+        ]);
     }
 
     public function entrySaved(FilamentFormUser $entry)
@@ -113,7 +124,7 @@ class TestStep extends Component
         $this->gradingNotice = $assessment['notice'];
     }
 
-    public function formattedTestGrade(): string
+    private function formattedTestGrade(): string
     {
         if ($this->testGrade === null) {
             return '';
@@ -122,7 +133,7 @@ class TestStep extends Component
         return rtrim(rtrim(number_format($this->testGrade, 2, '.', ''), '0'), '.');
     }
 
-    public function requiredTestPercentage(): ?int
+    private function requiredTestPercentage(): ?int
     {
         $percentage = $this->step->lesson->course->required_test_percentage;
 
@@ -133,7 +144,7 @@ class TestStep extends Component
         return (int) $percentage;
     }
 
-    public function scoreMessage(): ?string
+    private function scoreMessage(): ?string
     {
         if ($this->testGrade === null || $this->testGrade >= 100.0 || $this->step->require_perfect_score) {
             return null;
@@ -162,12 +173,7 @@ class TestStep extends Component
         return "You scored {$grade}%. You need at least {$requiredPercentage}% before you can continue. {$nextAction}";
     }
 
-    public function showCertificateRequirementNote(): bool
-    {
-        return $this->scoreMessage() !== null && ! $this->testPassed;
-    }
-
-    public function showScoreActions(): bool
+    private function showScoreActions(): bool
     {
         if ($this->entry === null || $this->step->require_perfect_score) {
             return false;
@@ -180,7 +186,7 @@ class TestStep extends Component
         return $this->testGrade < 100.0;
     }
 
-    public function showNextButton(): bool
+    private function showNextButton(): bool
     {
         if ($this->step->is_optional || $this->entry === null || $this->step->completed_at) {
             return true;
@@ -189,7 +195,7 @@ class TestStep extends Component
         return $this->testPassed;
     }
 
-    public function nextButtonDisabled(): bool
+    private function nextButtonDisabled(): bool
     {
         if ($this->step->is_optional || $this->step->completed_at) {
             return false;

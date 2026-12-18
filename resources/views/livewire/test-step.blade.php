@@ -22,9 +22,9 @@
                                 <div class="mt-2 text-sm text-danger-700 dark:text-danger-300">
                                     <p>
                                         You must answer all questions correctly to proceed. Please review the material and try again.
-                                        @if($step->lesson->course->required_test_percentage !== null)
+                                        @if($showOverallRequirementNote)
                                             <br><br>
-                                            <strong>Note:</strong> This course requires an overall test average of at least {{ $step->lesson->course->required_test_percentage }}% to receive your certificate.
+                                            <strong>Note:</strong> This course requires an overall test average of at least {{ $requiredTestPercentage }}% to receive your certificate.
                                         @endif
                                     </p>
                                 </div>
@@ -51,19 +51,19 @@
                     </div>
                 </div>
             </x-filament::section>
-        @elseif($gradingNotice || $this->showScoreActions())
+        @elseif($gradingNotice || $showScoreActions)
             <x-filament::section class="mt-6">
                 <div class="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-4">
-                    @if($gradingNotice || $this->scoreMessage())
+                    @if($gradingNotice || $scoreMessage)
                         <p class="text-sm text-gray-700 dark:text-gray-300">
-                            {{ $gradingNotice ?: $this->scoreMessage() }}
-                            @if($this->showCertificateRequirementNote())
+                            {{ $gradingNotice ?: $scoreMessage }}
+                            @if($showCertificateRequirementNote)
                                 <br><br>
-                                <strong>Note:</strong> This course requires an overall test average of at least {{ $this->requiredTestPercentage() }}% to receive your certificate.
+                                <strong>Note:</strong> This course requires an overall test average of at least {{ $requiredTestPercentage }}% to receive your certificate.
                             @endif
                         </p>
                     @endif
-                    <div @class(['flex gap-3', 'mt-3' => $gradingNotice || $this->scoreMessage()])>
+                    <div @class(['flex gap-3', 'mt-3' => $gradingNotice || $scoreMessage])>
                         @if($step->retryStep)
                             <x-filament::button
                                 tag="a"
@@ -88,7 +88,7 @@
         @livewire('create-test-entry', ['test' => $test])
     @endif
 
-    @if($this->showNextButton())
-        <x-filament-lms::next-button :disabled="$this->nextButtonDisabled()" />
+    @if($showNextButton)
+        <x-filament-lms::next-button :disabled="$nextButtonDisabled" />
     @endif
 </div> 

@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -213,6 +214,39 @@ class Step extends Model implements Sortable
         if ($element->getAttribute('target') === '_blank') {
             $element->setAttribute('rel', 'noopener noreferrer');
         }
+    }
+
+    public function testProgressAllowsCompletion(?Authenticatable $user = null): bool
+    {
+        if ($this->is_optional || $this->material_type !== 'test') {
+            return true;
+        }
+
+        $authenticatedUser = Auth::user();
+        $user = $user ?? ($authenticatedUser instanceof Authenticatable ? $authenticatedUser : null);
+
+        if ($user === null) {
+            return false;
+        }
+
+        $this->loadMissing(['material', 'lesson.course']);
+        $test = $this->material;
+
+        if (! $test instanceof Test) {
+            return true;
+        }
+
+        $userId = $user->getAuthIdentifier();
+        $entry = FilamentFormUser::query()
+            ->where('filament_form_id', $test->filament_form_id)
+            ->where('user_id', $userId)
+            ->first();
+
+        if (! $entry instanceof FilamentFormUser) {
+            return false;
+        }
+
+        return $test->progressAssessment($entry, $this)['passed'];
     }
 
     public function complete($user = null, ?int $evaluationPrimaryCourseId = null)

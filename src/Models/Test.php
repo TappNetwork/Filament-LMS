@@ -37,6 +37,63 @@ class Test extends Model
         return $this->belongsTo(FilamentFormUser::class, 'filament_form_user_id');
     }
 
+    /**
+     * Whether this submission should let the learner move on, and the grade when it can be scored.
+     *
+     * @return array{passed: bool, grade: float|null, notice: string|null}
+     */
+    public function progressAssessment(FilamentFormUser $entry, Step $step): array
+    {
+        $this->load(['rubric']);
+
+        if (! $this->rubric instanceof FilamentFormUser || $this->checkRubricMismatch($entry) instanceof Exception) {
+            return [
+                'passed' => true,
+                'grade' => null,
+                'notice' => "This test can't be graded yet.",
+            ];
+        }
+
+        if ($this->answerPairs($entry) === []) {
+            return [
+                'passed' => true,
+                'grade' => null,
+                'notice' => 'This test has no questions to grade.',
+            ];
+        }
+
+        $grade = $this->gradeEntry($entry);
+
+        if ($grade instanceof Exception) {
+            return [
+                'passed' => true,
+                'grade' => null,
+                'notice' => "This test can't be graded yet.",
+            ];
+        }
+
+        return [
+            'passed' => $this->gradeMeetsStepRequirement($grade, $step),
+            'grade' => $grade,
+            'notice' => null,
+        ];
+    }
+
+    public function gradeMeetsStepRequirement(float $grade, Step $step): bool
+    {
+        if ($step->require_perfect_score) {
+            return $grade === 100.0;
+        }
+
+        $requiredPercentage = $step->lesson->course->required_test_percentage;
+
+        if ($requiredPercentage === null || (int) $requiredPercentage === 0) {
+            return true;
+        }
+
+        return $grade >= (float) $requiredPercentage;
+    }
+
     public function gradeEntry(FilamentFormUser $entry): float|Exception
     {
         $this->load(['rubric']);

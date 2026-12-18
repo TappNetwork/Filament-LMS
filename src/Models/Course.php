@@ -319,6 +319,86 @@ final class Course extends Model implements HasMedia
         return $this->formatPivotCompletedAt($pivot instanceof Pivot ? $pivot : null);
     }
 
+    public function hasScormPackage(): bool
+    {
+        return $this->scormPackageDocumentsQuery()->exists();
+    }
+
+    public function currentPackageVersion(): ?int
+    {
+        $version = $this->scormPackageDocumentsQuery()->max('package_version');
+
+        return $version === null ? null : (int) $version;
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Collection<int, Document>
+     */
+    public function scormPackageDocuments(): \Illuminate\Database\Eloquent\Collection
+    {
+        return $this->scormPackageDocumentsQuery()->get();
+    }
+
+    /**
+     * @param  Builder<Course>  $query
+     * @return Builder<Course>
+     */
+    public function scopeWithCurrentPackageVersion(Builder $query): Builder
+    {
+        return self::selectCurrentPackageVersion($query);
+    }
+
+    /**
+     * @template TQueryModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TQueryModel>  $query
+     * @return Builder<TQueryModel>
+     */
+    public static function selectCurrentPackageVersion(Builder $query): Builder
+    {
+        $columns = $query->getQuery()->columns;
+
+        if ($columns === null || $columns === ['*']) {
+            $query->select($query->getModel()->getTable().'.*');
+        }
+
+        return $query->addSelect([
+            'current_package_version' => Document::query()
+                ->selectRaw('max(lms_documents.package_version)')
+                ->join('lms_steps', function ($join): void {
+                    $join->on('lms_steps.material_id', '=', 'lms_documents.id')
+                        ->where('lms_steps.material_type', 'document')
+                        ->whereNull('lms_steps.deleted_at');
+                })
+                ->join('lms_lessons', function ($join): void {
+                    $join->on('lms_lessons.id', '=', 'lms_steps.lesson_id')
+                        ->whereNull('lms_lessons.deleted_at');
+                })
+                ->whereColumn('lms_lessons.course_id', 'lms_courses.id')
+                ->whereNotNull('lms_documents.package_path')
+                ->where('lms_documents.package_path', '!=', ''),
+        ]);
+    }
+
+    /**
+     * @return Builder<Document>
+     */
+    private function scormPackageDocumentsQuery(): Builder
+    {
+        return Document::query()
+            ->whereNotNull('package_path')
+            ->where('package_path', '!=', '')
+            ->whereIn('lms_documents.id', function ($query): void {
+                $query->select('lms_steps.material_id')
+                    ->from('lms_steps')
+                    ->join('lms_lessons', 'lms_lessons.id', '=', 'lms_steps.lesson_id')
+                    ->where('lms_lessons.course_id', $this->getKey())
+                    ->where('lms_steps.material_type', 'document')
+                    ->whereNull('lms_steps.deleted_at')
+                    ->whereNull('lms_lessons.deleted_at');
+            });
+    }
+
     /**
      * Set course completed_at for the user on the pivot when they have completed all steps
      * and (if required) met the test percentage. Called after any step completion so that
@@ -358,17 +438,23 @@ final class Course extends Model implements HasMedia
         }
 
         $completedAt = now();
+        $completionAttributes = ['completed_at' => $completedAt];
+        $packageVersion = $this->currentPackageVersion();
+
+        if ($packageVersion !== null) {
+            $completionAttributes['completed_package_version'] = $packageVersion;
+        }
 
         if ($this->users()->where('user_id', $userId)->exists()) {
-            $this->users()->updateExistingPivot($userId, ['completed_at' => $completedAt]);
+            $this->users()->updateExistingPivot($userId, $completionAttributes);
         } else {
             try {
                 $this->users()->attach($userId, [
-                    'completed_at' => $completedAt,
+                    ...$completionAttributes,
                     'is_explicitly_assigned' => false,
                 ]);
             } catch (UniqueConstraintViolationException) {
-                $this->users()->updateExistingPivot($userId, ['completed_at' => $completedAt]);
+                $this->users()->updateExistingPivot($userId, $completionAttributes);
             }
         }
 
@@ -655,7 +741,7 @@ final class Course extends Model implements HasMedia
         $userModel = config('filament-lms.user_model');
 
         return $this->belongsToMany($userModel, 'lms_course_user', 'course_id', 'user_id')
-            ->withPivot('completed_at', 'is_explicitly_assigned')
+            ->withPivot('completed_at', 'completed_package_version', 'is_explicitly_assigned')
             ->withTimestamps();
     }
 
@@ -708,7 +794,7 @@ final class Course extends Model implements HasMedia
         $userModel = config('filament-lms.user_model');
 
         return $this->belongsToMany($userModel, 'lms_course_user', 'course_id', 'user_id')
-            ->withPivot('completed_at', 'is_explicitly_assigned')
+            ->withPivot('completed_at', 'completed_package_version', 'is_explicitly_assigned')
             ->withTimestamps()
             ->where('lms_course_user.user_id', Auth::id());
     }

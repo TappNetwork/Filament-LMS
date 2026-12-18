@@ -103,6 +103,13 @@ class Reporting extends Page implements HasTable
                             return CourseProgressQueryService::sortByCourseName($query, $direction);
                         }),
 
+                    TextColumn::make('completed_package_version')
+                        ->label('Version')
+                        ->placeholder('—')
+                        ->sortable(query: function (Builder $query, string $direction): Builder {
+                            return CourseProgressQueryService::sortByCompletedPackageVersion($query, $direction);
+                        }),
+
                     TextColumn::make('status')
                         ->label('Status')
                         ->badge()

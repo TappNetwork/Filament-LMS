@@ -69,6 +69,7 @@ class CourseProgressQueryService
                 'lms_courses.name as course_name',
                 DB::raw('MIN(lms_step_user.created_at) as started_at'),
                 'lms_course_user.completed_at as completed_at',
+                'lms_course_user.completed_package_version as completed_package_version',
                 'lms_course_user.completed_at as completion_date',
                 DB::raw('COUNT(DISTINCT CASE WHEN lms_step_user.completed_at IS NOT NULL THEN lms_step_user.step_id END) as steps_completed'),
                 DB::raw('(SELECT COUNT(DISTINCT s2.id) FROM lms_steps s2 JOIN lms_lessons l2 ON s2.lesson_id = l2.id WHERE l2.course_id = lms_courses.id) as total_steps'),
@@ -78,7 +79,7 @@ class CourseProgressQueryService
         );
 
         $groupBy = array_merge(
-            ['participants.user_id', 'participants.course_id', 'lms_course_user.completed_at'],
+            ['participants.user_id', 'participants.course_id', 'lms_course_user.completed_at', 'lms_course_user.completed_package_version'],
             $userNameGroupBy,
             ['lms_courses.id', 'lms_courses.name']
         );
@@ -240,6 +241,18 @@ class CourseProgressQueryService
     {
         return $query->reorder()
             ->orderBy('completed_at', $direction)
+            ->orderBy('user_id', 'asc')
+            ->orderBy('course_id', 'asc');
+    }
+
+    /**
+     * @param  Builder|QueryBuilder  $query
+     * @return Builder|QueryBuilder
+     */
+    public static function sortByCompletedPackageVersion($query, $direction)
+    {
+        return $query->reorder()
+            ->orderBy('completed_package_version', $direction)
             ->orderBy('user_id', 'asc')
             ->orderBy('course_id', 'asc');
     }

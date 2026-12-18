@@ -32,6 +32,7 @@ class CourseProgressExport implements FromQuery, WithHeadings, WithMapping
         return array_merge($nameHeadings, [
             'Email',
             'Course',
+            'Version',
             'Status',
             'Progress',
             'Date Started',
@@ -50,6 +51,7 @@ class CourseProgressExport implements FromQuery, WithHeadings, WithMapping
         return array_merge($nameValues, [
             $record->user_email,
             $record->course_name,
+            $record->completed_package_version,
             $record->status,
             "{$record->steps_completed} / {$record->total_steps}",
             $record->started_at ? Carbon::parse($record->started_at)->format('Y-m-d') : null,

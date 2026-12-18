@@ -147,6 +147,7 @@ final class CommonCartridgeImportService
                 'package_disk' => $package['disk'],
                 'package_path' => $package['path'],
                 'package_launch_path' => $this->packageLaunchHref,
+                'package_version' => 1,
             ]);
         }
     }

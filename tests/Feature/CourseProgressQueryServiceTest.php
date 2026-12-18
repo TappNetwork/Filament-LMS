@@ -59,6 +59,7 @@ test('course progress query includes in-progress users who are not yet in lms_co
     expect((int) $rows->first()->course_id)->toBe($course->id);
     expect($rows->first()->status)->toBe('In Progress');
     expect($rows->first()->completed_at)->toBeNull();
+    expect($rows->first()->completed_package_version)->toBeNull();
     expect($rows->first()->steps_completed)->toBe(1);
     expect($rows->first()->total_steps)->toBe(2);
 });

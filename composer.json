@@ -49,7 +49,10 @@
         "psr-4": {
             "Tapp\\FilamentLms\\": "src/",
             "Tapp\\FilamentLms\\Database\\Factories\\": "database/factories/"
-        }
+        },
+        "files": [
+            "src/Mcp/Support/ensure-optional-ability-group.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {

@@ -39,6 +39,7 @@ use Tapp\FilamentLms\Livewire\VideoStep;
 use Tapp\FilamentLms\Livewire\ViewGradedEntry;
 use Tapp\FilamentLms\Livewire\VimeoVideo;
 use Tapp\FilamentLms\Mcp\LmsServer;
+use Tapp\FilamentLms\Mcp\Support\OptionalAbilityGroup;
 use Tapp\FilamentLms\Models\CourseUserGroup;
 use Tapp\FilamentLms\Observers\CourseUserGroupObserver;
 use Tapp\FilamentLms\Observers\UserGroupMembershipUserObserver;
@@ -51,6 +52,11 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
     private const MCP_LOCAL_HANDLE = 'filament-lms';
 
     private const MCP_WEB_PATH = 'mcp/lms';
+
+    public function registeringPackage(): void
+    {
+        OptionalAbilityGroup::ensureRegistered();
+    }
 
     public function configurePackage(Package $package): void
     {

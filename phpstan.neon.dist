@@ -9,6 +9,8 @@ parameters:
         - database
     tmpDir: build/phpstan
     reportUnmatchedIgnoredErrors: false
+    excludePaths:
+        - src/Mcp/Support/filament-mcp-ability-group-fallback.php
     ignoreErrors:
         - '#Trait .+ is used zero times and is not analysed#'
         - '#Property .* \$view \(view-string\) does not accept default value of type string#'

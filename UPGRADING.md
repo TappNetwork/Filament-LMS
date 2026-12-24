@@ -2,7 +2,7 @@
 
 ## Longer step text (`lms_steps.text`)
 
-Step transcripts and other step text are stored in `lms_steps.text`. On MySQL that column was `TEXT` (65,535 bytes). Saving a longer value failed with `SQLSTATE[22001]` / `1406 Data too long for column 'text'`.
+Step transcripts and other step text are stored in `lms_steps.text`. On MySQL and MariaDB that column was `TEXT` (65,535 bytes). Saving a longer value failed with `SQLSTATE[22001]` / `1406 Data too long for column 'text'`.
 
 This upgrade changes the column to `LONGTEXT` and keeps it nullable. Publish the new migration and run it:
 
@@ -12,6 +12,8 @@ php artisan migrate
 ```
 
 Apps whose Composer scripts already publish `filament-lms-migrations` still need `php artisan migrate`. Publishing the file does not change the column by itself.
+
+Rolling this migration back changes `lms_steps.text` to `TEXT` again. Shorten any row longer than 65,535 bytes before rolling back. Otherwise rollback fails, or truncates those rows on a non-strict database.
 
 ## SCORM 1.2 bookmarks (`lms_scorm_runtimes`)
 

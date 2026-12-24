@@ -22,6 +22,9 @@ return new class extends Migration
 
     /**
      * Reverse the migrations.
+     *
+     * Rows longer than 65,535 bytes must be shortened before rolling back,
+     * otherwise rollback fails, or truncates them on a non-strict database.
      */
     public function down(): void
     {

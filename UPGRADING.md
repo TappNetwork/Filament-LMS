@@ -1,5 +1,18 @@
 # Upgrading
 
+## Longer step text (`lms_steps.text`)
+
+Step transcripts and other step text are stored in `lms_steps.text`. On MySQL that column was `TEXT` (65,535 bytes). Saving a longer value failed with `SQLSTATE[22001]` / `1406 Data too long for column 'text'`.
+
+This upgrade changes the column to `LONGTEXT` and keeps it nullable. Publish the new migration and run it:
+
+```bash
+php artisan vendor:publish --tag=filament-lms-migrations
+php artisan migrate
+```
+
+Apps whose Composer scripts already publish `filament-lms-migrations` still need `php artisan migrate`. Publishing the file does not change the column by itself.
+
 ## SCORM 1.2 bookmarks (`lms_scorm_runtimes`)
 
 Embedded SCORM 1.2 courses now store a bookmark so a learner resumes where they left off. The bookmark lives in a new `lms_scorm_runtimes` table. Publish the migration and run it with this upgrade:

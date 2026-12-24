@@ -23,17 +23,21 @@ foreach ($psr4 as $prefix => $paths) {
     $loader->setPsr4($prefix, $paths);
 }
 
-$loader->addClassMap(require $vendorDir.'/composer/autoload_classmap.php');
+$classMap = array_filter(
+    require $vendorDir.'/composer/autoload_classmap.php',
+    fn (string $class): bool => ! str_starts_with($class, 'Tapp\\FilamentMcp\\'),
+    ARRAY_FILTER_USE_KEY,
+);
+$loader->addClassMap($classMap);
 $loader->register(true);
 
+// Rely on the package Composer files autoload entry to register the fallback.
 foreach (require $vendorDir.'/composer/autoload_files.php' as $file) {
     require_once $file;
 }
 
-OptionalAbilityGroup::ensureRegistered();
-
 if (! class_exists(OptionalAbilityGroup::ATTRIBUTE, false)) {
-    fwrite(STDERR, "Fallback AbilityGroup was not registered.\n");
+    fwrite(STDERR, "Fallback AbilityGroup was not registered by Composer autoload.\n");
     exit(1);
 }
 

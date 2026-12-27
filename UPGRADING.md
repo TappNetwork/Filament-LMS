@@ -1,5 +1,20 @@
 # Upgrading
 
+## Step text placement and collapse (`lms_steps.text_placement`, `lms_steps.text_collapsed`)
+
+Each step can place `lms_steps.text` above or below the material, and can start that text collapsed behind an expand control. Existing rows default to `above` and expanded, which matches the previous learner page.
+
+Publish the new migration and run it:
+
+```bash
+php artisan vendor:publish --tag=filament-lms-migrations
+php artisan migrate
+```
+
+Apps whose Composer scripts already publish `filament-lms-migrations` still need `php artisan migrate`. Publishing the file does not add the columns by itself.
+
+Until the migration runs, saving a step from the admin forms fails because those columns are missing. Learner pages also need the columns.
+
 ## Longer step text (`lms_steps.text`)
 
 Step transcripts and other step text are stored in `lms_steps.text`. On MySQL and MariaDB that column was `TEXT` (65,535 bytes). Saving a longer value failed with `SQLSTATE[22001]` / `1406 Data too long for column 'text'`.

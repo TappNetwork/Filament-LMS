@@ -368,6 +368,8 @@ abstract class LmsTool extends Tool
             'order' => $step->order,
             'is_optional' => (bool) $step->is_optional,
             'text' => $step->text,
+            'text_placement' => $step->textPlacement()->value,
+            'text_collapsed' => (bool) $step->text_collapsed,
             'material_type' => $step->material_type,
             'material_id' => $step->material_id,
             'video' => $video === null ? null : [

@@ -165,6 +165,8 @@ abstract class TestCase extends Orchestra
             $table->unsignedBigInteger('material_id')->nullable();
             $table->string('material_type')->nullable();
             $table->longText('text')->nullable();
+            $table->string('text_placement', 16)->default('above');
+            $table->boolean('text_collapsed')->default(false);
             $table->string('player_slide_id')->nullable();
             $table->foreignId('retry_step_id')->nullable()->constrained('lms_steps')->onDelete('set null');
             $table->boolean('require_perfect_score')->default(false);

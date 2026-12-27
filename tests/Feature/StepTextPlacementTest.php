@@ -110,6 +110,14 @@ it('defaults new steps to text above the material and expanded', function () {
     expect($stored->textPlacement())->toBe(TextPlacement::Above)
         ->and($stored->text_collapsed)->toBeFalse()
         ->and($stored->shouldCollapseText())->toBeFalse();
+
+    $factoryStep = Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 2,
+    ]);
+
+    expect($factoryStep->fresh()->textPlacement())->toBe(TextPlacement::Above)
+        ->and($factoryStep->fresh()->text_collapsed)->toBeFalse();
 });
 
 it('renders default step text above the material and expanded', function () {

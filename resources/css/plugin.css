@@ -250,3 +250,17 @@ body.lms-image-lightbox-open {
 body.lms-image-lightbox-open .next-button {
     visibility: hidden;
 }
+
+.lms-step-text-disclosure__summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.lms-step-text-disclosure__summary:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.lms-step-text-disclosure__body {
+    margin-top: 0.75rem;
+}

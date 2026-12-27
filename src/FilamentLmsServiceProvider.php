@@ -103,6 +103,7 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
                 'drop_award_from_lms_courses_table',
                 'create_lms_scorm_runtimes_table',
                 'change_text_to_longtext_on_lms_steps_table',
+                'add_text_placement_to_lms_steps_table',
             ])
             ->hasCommand(BackfillCourseCompletedAt::class)
             ->hasCommand(BackfillEmbeddedPlayerCourses::class)

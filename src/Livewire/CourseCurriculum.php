@@ -23,6 +23,7 @@ use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Tapp\FilamentLms\Concerns\RemembersErrorBag;
+use Tapp\FilamentLms\Enums\TextPlacement;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Models\Lesson;
 use Tapp\FilamentLms\Models\Step;
@@ -332,6 +333,8 @@ class CourseCurriculum extends Component implements HasActions, HasForms
                         'is_optional' => false,
                         'require_perfect_score' => false,
                         'text' => null,
+                        'text_placement' => 'above',
+                        'text_collapsed' => false,
                         'material_type' => null,
                         'material_id' => null,
                     ];
@@ -346,6 +349,8 @@ class CourseCurriculum extends Component implements HasActions, HasForms
                     'slug' => $step->slug,
                     'slug_is_locked' => true,
                     'text' => $step->text,
+                    'text_placement' => $step->textPlacement()->value,
+                    'text_collapsed' => $step->text_collapsed,
                     'is_optional' => $step->is_optional,
                     'material_type' => $step->material_type,
                     'material_id' => $step->material_id,
@@ -392,6 +397,8 @@ class CourseCurriculum extends Component implements HasActions, HasForms
             'name' => $data['name'],
             'slug' => $this->uniqueStepSlug((string) $data['slug'], $exceptId),
             'text' => filled($data['text'] ?? null) ? $data['text'] : null,
+            'text_placement' => self::normalizedTextPlacement($data['text_placement'] ?? null),
+            'text_collapsed' => (bool) ($data['text_collapsed'] ?? false),
             'is_optional' => (bool) ($data['is_optional'] ?? false),
             'material_type' => $materialType,
             'material_id' => $materialId,
@@ -414,6 +421,15 @@ class CourseCurriculum extends Component implements HasActions, HasForms
 
         Notification::make()->title(__('filament-lms::course-editor.step.saved'))->success()->send();
         $this->refreshOutline();
+    }
+
+    private static function normalizedTextPlacement(mixed $placement): string
+    {
+        if ($placement instanceof TextPlacement) {
+            return $placement->value;
+        }
+
+        return (TextPlacement::tryFrom((string) $placement) ?? TextPlacement::Above)->value;
     }
 
     /**

@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Tapp\FilamentLms\Concerns\HasLmsSlug;
 use Tapp\FilamentLms\Concerns\ShowsContentNavigation;
+use Tapp\FilamentLms\Enums\TextPlacement;
 use Tapp\FilamentLms\Forms\Components\MorphToSelectWithCreate;
 use Tapp\FilamentLms\Models\Lesson;
 use Tapp\FilamentLms\Models\Step;
@@ -249,8 +250,21 @@ final class StepResource extends Resource
             MarkdownEditor::make('text')
                 ->label('Text Content')
                 ->placeholder('Enter step text content...')
-                ->helperText('This text will be displayed at the top of the step page for all users, before the step material. This is useful for providing instructions, context, or additional information about the step.')
+                ->helperText('Learners see this text on the step page. Use Text placement to put it above or below the material, and Start text collapsed to hide it behind an expand control. Text-only steps always show this text expanded. This is useful for providing instructions, context, or additional information about the step.')
                 ->columnSpanFull(),
+            Select::make('text_placement')
+                ->label('Text placement')
+                ->options([
+                    TextPlacement::Above->value => 'Above the material',
+                    TextPlacement::Below->value => 'Below the material',
+                ])
+                ->default(TextPlacement::Above->value)
+                ->required()
+                ->helperText('Show this text above or below the step material.'),
+            Toggle::make('text_collapsed')
+                ->label('Start text collapsed')
+                ->helperText('Learners can expand the text. Text-only steps always show the text expanded.')
+                ->default(false),
             ...MorphToSelectWithCreate::make('material'),
             Checkbox::make('require_perfect_score')
                 ->label('Require Perfect Score to Proceed')
@@ -349,6 +363,19 @@ final class StepResource extends Resource
                 ->placeholder(__('filament-lms::course-editor.step.content_placeholder'))
                 ->helperText(__('filament-lms::course-editor.step.content_helper'))
                 ->columnSpanFull(),
+            Select::make('text_placement')
+                ->label(__('filament-lms::course-editor.step.text_placement'))
+                ->options([
+                    TextPlacement::Above->value => __('filament-lms::course-editor.step.text_placement_above'),
+                    TextPlacement::Below->value => __('filament-lms::course-editor.step.text_placement_below'),
+                ])
+                ->default(TextPlacement::Above->value)
+                ->required()
+                ->helperText(__('filament-lms::course-editor.step.text_placement_helper')),
+            Toggle::make('text_collapsed')
+                ->label(__('filament-lms::course-editor.step.text_collapsed'))
+                ->helperText(__('filament-lms::course-editor.step.text_collapsed_helper'))
+                ->default(false),
             ...MorphToSelectWithCreate::make('material', segmented: true),
             Section::make(__('filament-lms::course-editor.sections.test_settings.heading'))
                 ->visible(fn (Get $get, mixed $livewire): bool => self::materialTypeIsTest($get, $livewire))

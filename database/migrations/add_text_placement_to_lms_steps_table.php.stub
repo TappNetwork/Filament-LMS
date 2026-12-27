@@ -1,0 +1,46 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        if (! Schema::hasColumn('lms_steps', 'text_placement')) {
+            Schema::table('lms_steps', function (Blueprint $table): void {
+                $table->string('text_placement', 16)->default('above')->after('text');
+            });
+        }
+
+        if (! Schema::hasColumn('lms_steps', 'text_collapsed')) {
+            Schema::table('lms_steps', function (Blueprint $table): void {
+                $after = Schema::hasColumn('lms_steps', 'text_placement') ? 'text_placement' : 'text';
+                $table->boolean('text_collapsed')->default(false)->after($after);
+            });
+        }
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        $columns = array_values(array_filter(
+            ['text_placement', 'text_collapsed'],
+            fn (string $column): bool => Schema::hasColumn('lms_steps', $column),
+        ));
+
+        if ($columns === []) {
+            return;
+        }
+
+        Schema::table('lms_steps', function (Blueprint $table) use ($columns): void {
+            $table->dropColumn($columns);
+        });
+    }
+};

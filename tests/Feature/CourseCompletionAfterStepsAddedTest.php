@@ -52,6 +52,27 @@ test('completion page stays available after steps are added to a completed cours
         ->and($course->completionPageAvailableForUser($user->id))->toBeTrue();
 });
 
+test('completion records the package version the learner finished', function () {
+    $document = Document::query()->create([
+        'name' => 'Package',
+        'package_path' => 'lms-scorm-packages/current',
+        'package_version' => 3,
+    ]);
+    $course = Course::factory()->create();
+    $lesson = Lesson::factory()->create(['course_id' => $course->id]);
+    $step = Step::factory()->create([
+        'lesson_id' => $lesson->id,
+        'order' => 1,
+        'material_type' => 'document',
+        'material_id' => $document->id,
+    ]);
+    $user = learner('versioned@example.com');
+
+    $step->complete($user);
+
+    expect((int) pivotRow($course, $user)->completed_package_version)->toBe(3);
+});
+
 test('completion page is unavailable to a learner who has not completed the course', function () {
     $course = Course::factory()->create();
     $lesson = Lesson::factory()->create(['course_id' => $course->id]);

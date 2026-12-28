@@ -5,15 +5,19 @@ namespace Tapp\FilamentLms\Resources\CourseResource\Pages;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Tapp\FilamentLms\Concerns\RemembersErrorBag;
+use Tapp\FilamentLms\Forms\ScormPackageUploadField;
+use Tapp\FilamentLms\Jobs\ReplaceScormPackageJob;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Pages\Dashboard;
 use Tapp\FilamentLms\Pages\Step;
 use Tapp\FilamentLms\Resources\CourseResource;
 use Tapp\FilamentLms\Resources\CourseResource\Pages\Concerns\HasCourseEditorTabs;
+use Tapp\FilamentLms\Services\CommonCartridge\CartridgeImportStarter;
 use Tapp\FilamentLms\Support\CertificateBuilder;
 use Tapp\FilamentLms\Support\CourseEditor;
 
@@ -84,6 +88,44 @@ class EditCourse extends EditRecord
                     auth()->user(),
                     $this->courseRecord(),
                 )),
+            Action::make('replace_scorm_package')
+                ->label('Replace SCORM package')
+                ->icon('heroicon-o-arrow-path')
+                ->color('warning')
+                ->visible(fn (): bool => $this->courseRecord()->hasScormPackage())
+                ->modalHeading('Replace SCORM package')
+                ->modalDescription('This will replace the course package. Learners who have not completed the course, including the evaluation and test when this course has them, will have to start the course from the beginning. Learners who have completed the course will stay completed.')
+                ->modalSubmitActionLabel('Replace package')
+                ->schema([
+                    ScormPackageUploadField::make((int) config('filament-lms.common_cartridge_import.max_upload_size_kb', 512000)),
+                ])
+                ->action(function (array $data, CartridgeImportStarter $importStarter): void {
+                    $absolutePath = $importStarter->stageUploadedCartridge($data['file'] ?? null);
+
+                    if ($absolutePath === null) {
+                        Notification::make()
+                            ->title('Replacement failed')
+                            ->body('Could not read the uploaded file.')
+                            ->danger()
+                            ->send();
+
+                        return;
+                    }
+
+                    $userId = auth()->id();
+
+                    ReplaceScormPackageJob::dispatch(
+                        (int) $this->courseRecord()->getKey(),
+                        $absolutePath,
+                        is_numeric($userId) ? (int) $userId : null,
+                    );
+
+                    Notification::make()
+                        ->title('Replacement queued')
+                        ->body('The package will be replaced in the background. You will receive a notification when it finishes.')
+                        ->success()
+                        ->send();
+                }),
             DeleteAction::make(),
         ];
     }

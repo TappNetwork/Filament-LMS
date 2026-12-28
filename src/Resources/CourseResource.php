@@ -58,6 +58,11 @@ class CourseResource extends Resource
         return Course::getTenantRelationshipName();
     }
 
+    public static function getEloquentQuery(): Builder
+    {
+        return Course::selectCurrentPackageVersion(parent::getEloquentQuery());
+    }
+
     public static function form(Schema $schema): Schema
     {
         if (CourseEditor::isBuilder()) {
@@ -75,6 +80,10 @@ class CourseResource extends Resource
             ->columns([
                 TextColumn::make('name')
                     ->searchable()
+                    ->sortable(),
+                TextColumn::make('current_package_version')
+                    ->label('Version')
+                    ->placeholder('—')
                     ->sortable(),
                 TextColumn::make('external_id')
                     ->label('External ID')

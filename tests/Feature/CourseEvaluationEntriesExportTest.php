@@ -26,7 +26,7 @@ beforeEach(function (): void {
 });
 
 test('splits filtered form entries onto one sheet per training course', function (): void {
-    $user = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $user = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
 
     $safeArms = evaluationCourse('Safe Arms for Babies', 'safe-arms');
     $document = Document::query()->create(['name' => 'Doc', 'file_path' => '/tmp/doc.pdf']);
@@ -111,9 +111,9 @@ test('splits filtered form entries onto one sheet per training course', function
     ]);
     expect($sheet->array())->toBe([
         [
-            'Michelle',
-            'Weeks',
-            'michelle@example.com',
+            'Taylor',
+            'Quinn',
+            'taylor@example.com',
             'Safe Arms for Babies',
             $evaluationEntry->created_at?->format('Y-m-d H:i:s'),
             'Agree',
@@ -159,7 +159,7 @@ test('keeps an evaluation on the primary course sheet when the report is filtere
 });
 
 test('exports course form entries without evaluation submissions', function (): void {
-    $user = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $user = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
     $form = FilamentForm::query()->create(['name' => 'Course Forms']);
 
     $safeArms = evaluationCourse('Safe Arms for Babies', 'safe-arms-forms');
@@ -253,7 +253,7 @@ test('exports course form entries without evaluation submissions', function (): 
 });
 
 test('exports test step answers on the course answers sheet', function (): void {
-    $learner = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $learner = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
     $course = evaluationCourse('Safety Quiz', 'safety-quiz');
     $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
     $form = FilamentForm::query()->create(['name' => 'Safety Quiz Form']);
@@ -305,9 +305,9 @@ test('exports test step answers on the course answers sheet', function (): void 
     ]);
     expect($sheets[0]->array())->toBe([
         [
-            'Michelle',
-            'Weeks',
-            'michelle@example.com',
+            'Taylor',
+            'Quinn',
+            'taylor@example.com',
             'Safety Quiz',
             '2026-03-01 09:00:00',
             'No',
@@ -316,7 +316,7 @@ test('exports test step answers on the course answers sheet', function (): void 
 });
 
 test('does not export the test rubric as a learner row', function (): void {
-    $learner = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $learner = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
     $rubricOwner = evaluationReportUser('Alex', 'Admin', 'alex@example.com');
     $course = evaluationCourse('Safety Quiz', 'safety-quiz-rubric');
     $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
@@ -363,14 +363,14 @@ test('does not export the test rubric as a learner row', function (): void {
 
     expect($sheets)->toHaveCount(1);
     expect($sheets[0]->array())->toHaveCount(1);
-    expect($sheets[0]->array()[0][2])->toBe('michelle@example.com');
+    expect($sheets[0]->array()[0][2])->toBe('taylor@example.com');
     expect($sheets[0]->array()[0][5])->toBe('No');
     expect(collect($sheets[0]->array())->pluck(2)->all())->not->toContain('alex@example.com');
     expect(collect($sheets[0]->array())->pluck(5)->all())->not->toContain('Yes');
 });
 
 test('does not export test answers for a learner outside the filtered report', function (): void {
-    $included = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $included = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
     $excluded = evaluationReportUser('Jordan', 'Lee', 'jordan@example.com');
     $course = evaluationCourse('Safety Quiz', 'safety-quiz-filter');
     $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
@@ -410,12 +410,12 @@ test('does not export test answers for a learner outside the filtered report', f
 
     expect($sheets)->toHaveCount(1);
     expect($sheets[0]->array())->toHaveCount(1);
-    expect($sheets[0]->array()[0][2])->toBe('michelle@example.com');
+    expect($sheets[0]->array()[0][2])->toBe('taylor@example.com');
     expect($sheets[0]->array()[0][5])->toBe('Yes');
 });
 
 test('keeps form step answers and still excludes evaluation answers from the course export', function (): void {
-    $user = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $user = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
     $form = FilamentForm::query()->create(['name' => 'Course Forms']);
     $course = evaluationCourse('Safe Arms for Babies', 'safe-arms-form-and-test');
     $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
@@ -508,7 +508,7 @@ test('keeps form step answers and still excludes evaluation answers from the cou
 });
 
 test('returns an empty course answers sheet when the course has no form or test submissions', function (): void {
-    $user = evaluationReportUser('Michelle', 'Weeks', 'michelle@example.com');
+    $user = evaluationReportUser('Taylor', 'Quinn', 'taylor@example.com');
     $course = evaluationCourse('Documents Only', 'documents-only');
     $lesson = Lesson::factory()->create(['course_id' => $course->id, 'order' => 1]);
     $document = Document::query()->create(['name' => 'Doc', 'file_path' => '/tmp/doc.pdf']);

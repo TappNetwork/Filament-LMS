@@ -115,7 +115,7 @@ class TestAttemptHistory
                         continue;
                     }
 
-                    $attempts[] = $this->fromArchivedAttempt($attempt, $test, $step);
+                    $attempts[] = $this->fromArchivedAttempt($attempt, $test);
                 }
 
                 $current = $this->currentSubmission($test, $userId);
@@ -174,7 +174,7 @@ class TestAttemptHistory
     {
         return $course->lessons
             ->flatMap(fn ($lesson) => $lesson->steps)
-            ->filter(fn (mixed $step): bool => $step instanceof Step && $step->material_type === 'test')
+            ->filter(fn (Step $step): bool => $step->material_type === 'test')
             ->values();
     }
 
@@ -208,7 +208,7 @@ class TestAttemptHistory
                 continue;
             }
 
-            if ($attempt->submitted_at?->format('Y-m-d H:i:s') === $submittedAt && $attempt->answers === $answers) {
+            if ($attempt->submitted_at->format('Y-m-d H:i:s') === $submittedAt && $attempt->answers === $answers) {
                 return true;
             }
         }
@@ -229,16 +229,16 @@ class TestAttemptHistory
      *     answers: list<array{question: string, answer: string, correct: bool|null}>
      * }
      */
-    private function fromArchivedAttempt(TestAttempt $attempt, Test $test, Step $step): array
+    private function fromArchivedAttempt(TestAttempt $attempt, Test $test): array
     {
         $entry = $this->entryFromAnswers($test, $attempt->user_id, $attempt->answers);
 
         return [
             'user_id' => $attempt->user_id,
             'course_id' => $attempt->course_id,
-            'test' => (string) ($attempt->test?->name ?? $test->name ?? $step->name),
+            'test' => $test->name,
             'attempt_number' => $attempt->attempt_number,
-            'submitted_at' => $attempt->submitted_at?->format('Y-m-d H:i:s') ?? '',
+            'submitted_at' => $attempt->submitted_at->format('Y-m-d H:i:s'),
             'score' => $attempt->score,
             'required_test_percentage' => $attempt->required_test_percentage,
             'passed' => $attempt->passed,
@@ -267,18 +267,14 @@ class TestAttemptHistory
         int $userId,
         int $attemptNumber,
     ): array {
-        $step->setRelation('lesson', $step->lesson ?? $course->lessons->firstWhere('id', $step->lesson_id));
-
-        if ($step->lesson) {
-            $step->lesson->setRelation('course', $course);
-        }
+        $step->lesson->setRelation('course', $course);
 
         $assessment = $test->progressAssessment($entry, $step);
 
         return [
             'user_id' => $userId,
             'course_id' => $course->id,
-            'test' => (string) ($test->name ?? $step->name),
+            'test' => $test->name,
             'attempt_number' => $attemptNumber,
             'submitted_at' => $this->submittedAt($entry),
             'score' => $assessment['grade'],

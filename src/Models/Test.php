@@ -12,6 +12,8 @@ use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
 use Tapp\FilamentLms\Models\Traits\BelongsToTenant;
 
 /**
+ * @property string $name
+ * @property string|null $description
  * @property int|null $filament_form_id
  * @property int|null $filament_form_user_id
  */

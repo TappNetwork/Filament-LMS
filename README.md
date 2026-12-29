@@ -98,23 +98,6 @@ class AdminPanelProvider extends PanelProvider
 
 `courseSort()` sets the learner course catalog and the admin course list. The default is alphabetical by course name. The learner panel does not register this plugin; call `courseSort()` on the admin `Lms::make()` instance and the catalog uses that choice.
 
-### Provide the app's login
-
-The LMS panel (`/lms`) has no login page. Your app keeps its one login page, and guests on any LMS page are sent there.
-
-1. Make sure the app has exactly one login page. That can be a frontend panel login, an admin panel login, or a custom `login` route.
-2. Point Laravel's guest redirect at it in `bootstrap/app.php`:
-
-```php
-->withMiddleware(function (Middleware $middleware): void {
-    $middleware->redirectGuestsTo(fn (): string => route('filament.app.auth.login'));
-})
-```
-
-Without `redirectGuestsTo()`, Laravel redirects guests to the route named `login`, so that route must exist.
-
-The redirect stores the LMS page in `url.intended`. Filament's login and any SSO callback that ends with `redirect()->intended(...)` send the learner back to that page.
-
 ### Prepare your User model
 
 Your User model **must** use the `FilamentLmsUser` trait **and** implement the `FilamentLmsUserInterface` contract. The LMS step pages refuse to render for a user model that does not implement the interface (a `LogicException` is thrown explaining what is missing).
@@ -683,13 +666,23 @@ Published package config (`config/filament-lms.php`):
             'timeout' => 60,
         ],
         'browsershot' => [
-            'wait_until_network_idle' => true,
+            // load, domcontentloaded, networkidle2, or networkidle0.
+            // Default load. networkidle0 times out when an image never finishes.
+            'wait_until' => env('FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL', 'load'),
+            'timeout' => (int) env('FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT', 30),
+        ],
+        'inline' => [
+            'max_bytes' => 5_000_000,
+            'max_total_bytes' => 20_000_000,
+            'remote_timeout' => 5,
         ],
     ],
 ],
 ```
 
 **Forge / local Chromium:** leave the driver unset (or set `browsershot`) and keep Node + Puppeteer for Spatie Browsershot. Do not rely on `browsershot` as the production driver on Laravel Cloud.
+
+Template images in `<img src>`, `style` attributes, and `<style>` blocks are inlined as data URIs before either driver renders. Text such as a learner or course name is not fetched. Private, loopback, and link-local hosts are refused, and redirects are not followed. If an image is missing, unreadable, too large, blocked, or the inlined HTML would pass 20 MB, the download fails: the exception is reported and the learner is sent back to the completion page with an error. Browsershot waits for `load` (not `networkidle0`) and gives up after `FILAMENT_LMS_CERTIFICATE_PDF_TIMEOUT` seconds (default 30). Optional: `FILAMENT_LMS_CERTIFICATE_PDF_WAIT_UNTIL=load`. A published config that still sets `browsershot.wait_until_network_idle` is ignored; set `wait_until` if you need another lifecycle event.
 
 **Manual visual check:** complete a course, open the certificate HTML in the browser, download the PDF, and confirm landscape layout, backgrounds, and branding match.
 

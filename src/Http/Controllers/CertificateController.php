@@ -2,16 +2,21 @@
 
 namespace Tapp\FilamentLms\Http\Controllers;
 
+use Filament\Notifications\Notification;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 use Tapp\FilamentLms\Models\Course;
-use Tapp\FilamentLms\Services\CertificatePdf\CertificatePdfGenerator;
+use Tapp\FilamentLms\Pages\CourseCompleted;
+use Tapp\FilamentLms\Services\CertificatePdf\CertificateHtmlAssetInliner;
 use Tapp\FilamentLms\Support\CertificateBuilder;
+use Throwable;
 
 class CertificateController extends Controller
 {
@@ -45,7 +50,7 @@ class CertificateController extends Controller
         return $builderView;
     }
 
-    public function download(Course $course, CertificatePdfGenerator $pdfs): StreamedResponse
+    public function download(Course $course, CertificatePdfDriver $pdfs): StreamedResponse|RedirectResponse
     {
         if (! $course->completedByUserAt(Auth::id()) && ! Auth::user()?->can('update', $course)) {
             abort(403);
@@ -60,7 +65,19 @@ class CertificateController extends Controller
             abort(404);
         }
 
-        $pdf = $pdfs->pdf($this->htmlForPdf($builderView));
+        try {
+            $pdf = $pdfs->pdf($this->htmlForPdf($builderView));
+        } catch (Throwable $exception) {
+            report($exception);
+
+            Notification::make()
+                ->danger()
+                ->title(__('filament-lms::certificate.download_failed_title'))
+                ->body(__('filament-lms::certificate.download_failed_body'))
+                ->send();
+
+            return redirect()->back(fallback: $this->downloadFailureRedirect($course));
+        }
 
         $filename = Str::slug($course->name).'-'.Str::slug((string) data_get($user, 'name', 'user')).'-certificate-'.now()->toDateString().'.pdf';
 
@@ -73,12 +90,13 @@ class CertificateController extends Controller
     }
 
     /**
-     * Render the same certificate Blade used by the in-browser show route,
-     * with a base href so relative CSS/assets resolve in headless PDF renderers.
+     * Render the certificate Blade for a headless PDF driver.
+     * Template images are inlined so the renderer does not wait on the network.
+     * A base href remains for any relative URL that could not be inlined.
      */
     public function htmlForPdf(View $view): string
     {
-        $html = $view->render();
+        $html = app(CertificateHtmlAssetInliner::class)->inline($view->render());
         $base = rtrim((string) config('app.url'), '/').'/';
         $baseTag = '<base href="'.e($base).'">';
 
@@ -87,6 +105,15 @@ class CertificateController extends Controller
         }
 
         return $baseTag.$html;
+    }
+
+    private function downloadFailureRedirect(Course $course): string
+    {
+        try {
+            return CourseCompleted::getUrl([$course->slug]);
+        } catch (Throwable) {
+            return url('/');
+        }
     }
 
     private function builderCertificateView(Course $course, Authenticatable $user): ?View

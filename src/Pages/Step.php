@@ -13,6 +13,7 @@ use Filament\Support\Enums\Width;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use LogicException;
 use Tapp\FilamentLms\Concerns\CourseLayout;
@@ -45,6 +46,9 @@ class Step extends Page
 
     public ?int $evaluationPrimaryCourseId = null;
 
+    #[Locked]
+    public bool $riseLessonsReady = false;
+
     /**
      * @return array<NavigationGroup | NavigationItem>
      */
@@ -68,12 +72,11 @@ class Step extends Page
 
     public function mount($courseSlug, $lessonSlug, $stepSlug)
     {
-        $this->course = Course::where('slug', $courseSlug)->firstOrFail();
+        $this->course = $this->courseForSlug((string) $courseSlug);
         $this->course->loadProgress();
-        $this->lesson = $this->course->lessons->where('slug', $lessonSlug)->firstOrFail();
-        $this->step = $this->lesson->steps->where('slug', $stepSlug)->firstOrFail();
+        $this->assignLessonAndStep((string) $lessonSlug, (string) $stepSlug);
 
-        if ($this->course->isEmbeddedPlayer()) {
+        if ($this->course->isEmbeddedPlayer() && $this->step->material_type !== 'test') {
             $launchStep = $this->course->launchStep();
             if ($launchStep !== null && ! $launchStep->is($this->step)) {
                 return redirect()->to(static::getUrlForStep($launchStep));
@@ -101,29 +104,61 @@ class Step extends Page
 
         $evaluationService = app(CourseEvaluationService::class);
         $isLmsAdmin = method_exists($user, 'isLmsAdmin') && $user->isLmsAdmin();
+        $requestedPrimaryCourseId = request()->query('primaryCourse');
+        $hasRequestedPrimaryCourse = is_numeric($requestedPrimaryCourseId);
 
-        if ($evaluationService->isEvaluationCourse($this->course) && ! $isLmsAdmin) {
-            $primaryCourseId = request()->query('primaryCourse');
+        // Admins may open an evaluation course with no primary course to preview it.
+        // A primaryCourse query is the learner flow (Complete Evaluation), including
+        // for admins, and completion has to stay scoped to that training course.
+        if ($evaluationService->isEvaluationCourse($this->course) && (! $isLmsAdmin || $hasRequestedPrimaryCourse)) {
             $primaryCourse = $evaluationService->activePrimaryCourseForEvaluation(
                 $this->course,
                 $user,
-                is_numeric($primaryCourseId) ? (int) $primaryCourseId : null,
+                $hasRequestedPrimaryCourse ? (int) $requestedPrimaryCourseId : null,
             );
 
             if ($primaryCourse === null) {
-                return redirect()->to(Dashboard::getUrl());
-            }
+                if (! $isLmsAdmin) {
+                    return redirect()->to(Dashboard::getUrl());
+                }
 
-            $this->evaluationPrimaryCourseId = $primaryCourse->id;
+                // An admin only reaches here with a primaryCourse query, and that
+                // course was not kept. Drop the param and reload progress so
+                // lookups do not stay scoped while the form is saved unscoped.
+                request()->query->remove('primaryCourse');
+                $this->course->loadProgress();
+                $this->assignLessonAndStep((string) $lessonSlug, (string) $stepSlug);
+            } else {
+                $this->evaluationPrimaryCourseId = $primaryCourse->id;
 
-            // Keep progress lookups, completion percentages, and navigation links in sync
-            // with the primary course resolved above, even when it wasn't in the query string.
-            request()->query->set('primaryCourse', (string) $primaryCourse->id);
+                // Keep progress lookups, completion percentages, and navigation links in sync
+                // with the primary course resolved above, even when it wasn't in the query string.
+                request()->query->set('primaryCourse', (string) $primaryCourse->id);
 
-            if (! $evaluationService->evaluationStepAvailableForPrimary($this->step, $user->id, $primaryCourse->id)) {
-                $currentStepUrl = $evaluationService->evaluationUrlForPrimaryCourse($primaryCourse);
+                // Complete Evaluation passes primaryCourse. An inferred course must not
+                // adopt an unscoped submission: one evaluation can be shared by several
+                // training courses, and a finished submission would redirect to that
+                // course's certificate.
+                if ($hasRequestedPrimaryCourse) {
+                    $claimedUnscopedEvaluation = $evaluationService->claimUnscopedEvaluationForPrimary(
+                        $this->course,
+                        $primaryCourse->id,
+                        $user->id,
+                    );
 
-                return redirect()->to($currentStepUrl ?? Dashboard::getUrl());
+                    if (
+                        $claimedUnscopedEvaluation
+                        && $evaluationService->evaluationCompletedByUser($primaryCourse, $user->id)
+                    ) {
+                        return redirect()->to(CourseCompleted::getUrl([$primaryCourse->slug]));
+                    }
+                }
+
+                if (! $evaluationService->evaluationStepAvailableForPrimary($this->step, $user->id, $primaryCourse->id)) {
+                    $currentStepUrl = $evaluationService->evaluationUrlForPrimaryCourse($primaryCourse);
+
+                    return redirect()->to($currentStepUrl ?? Dashboard::getUrl());
+                }
             }
         }
 
@@ -165,25 +200,70 @@ class Step extends Page
             return redirect()->to($currentStepUrl);
         }
 
+        if ($this->shouldRegisterScormBridge()) {
+            $this->riseLessonsReady = app(ScormProgressService::class)
+                ->embeddedLessonsReady($this->course, $user);
+        }
+
         $this->registerCourseLayout();
+    }
+
+    private function courseForSlug(string $courseSlug): Course
+    {
+        return Course::query()->where('slug', $courseSlug)->firstOr(fn () => abort(404));
+    }
+
+    /**
+     * Resolve the lesson and step from progress already loaded on the course.
+     * Collection::firstOrFail() throws ItemNotFoundException, which is a 500.
+     */
+    private function assignLessonAndStep(string $lessonSlug, string $stepSlug): void
+    {
+        $lesson = $this->course->lessons->firstWhere('slug', $lessonSlug);
+
+        if (! $lesson instanceof Lesson) {
+            abort(404);
+        }
+
+        $step = $lesson->steps->firstWhere('slug', $stepSlug);
+
+        if (! $step instanceof StepModel) {
+            abort(404);
+        }
+
+        $this->lesson = $lesson;
+        $this->step = $step;
     }
 
     protected function getHeaderActions(): array
     {
         $actions = [];
 
-        if ($this->course->isEmbeddedPlayer()) {
+        if ($this->usesEmbeddedPlayerChrome()) {
             $user = Auth::user();
+            $progressService = app(ScormProgressService::class);
             $evaluationService = app(CourseEvaluationService::class);
             $pendingEvaluation = $user instanceof FilamentLmsUserInterface
                 && $evaluationService->hasPendingEvaluationForUser($this->course, $user->id);
 
+            $lessonsFinished = $user instanceof FilamentLmsUserInterface
+                && (
+                    $this->riseLessonsReady
+                    || $progressService->embeddedLessonsReady($this->course, $user)
+                );
+            $pendingTest = $lessonsFinished
+                ? $this->course->pendingTestStepFor($user)
+                : null;
+
             $exitCourse = Action::make('exitCourse')
-                ->label($pendingEvaluation ? 'Complete Evaluation' : 'Exit Course')
+                ->label(match (true) {
+                    $pendingTest !== null => 'Continue to assessment',
+                    $pendingEvaluation => 'Complete Evaluation',
+                    default => 'Exit Course',
+                })
                 ->color('gray')
                 ->action(fn () => $this->exitCourse());
 
-            $progressService = app(ScormProgressService::class);
             $needsCompletionConfirm = $this->shouldRegisterHtml5Bridge()
                 && $user !== null
                 && ! $progressService->courseCompletedByUser($this->course, $user);
@@ -243,6 +323,15 @@ class Step extends Page
     #[On('complete-step')]
     public function complete(bool $completeStep = true)
     {
+        if ($completeStep && ! $this->step->completed_at && ! $this->step->testProgressAllowsCompletion()) {
+            Notification::make()
+                ->warning()
+                ->title('You need a higher score before you can continue.')
+                ->send();
+
+            return null;
+        }
+
         // Form steps may already complete the model before dispatching this event.
         $nextStep = $completeStep
             ? $this->step->complete(evaluationPrimaryCourseId: $this->evaluationPrimaryCourseId)
@@ -340,7 +429,26 @@ class Step extends Page
             }
         }
 
+        if ($this->shouldRegisterScormBridge()) {
+            $progressService->finishReadyRiseLessons($this->course, $user);
+        }
+
         $this->redirect($this->embeddedCourseExitUrl($user));
+    }
+
+    #[On('scorm-lessons-ready')]
+    public function scormLessonsReady(): void
+    {
+        $user = Auth::user();
+        if (! $user instanceof FilamentLmsUserInterface) {
+            return;
+        }
+
+        if (! app(ScormProgressService::class)->embeddedLessonsReady($this->course, $user)) {
+            return;
+        }
+
+        $this->riseLessonsReady = true;
     }
 
     #[On('scorm-course-complete')]
@@ -351,7 +459,19 @@ class Step extends Page
             return;
         }
 
-        app(ScormProgressService::class)->completeAllEligibleSteps($this->course, $user);
+        $progressService = app(ScormProgressService::class);
+
+        if (! $progressService->nonTestContentCompletedByUser($this->course, $user)) {
+            return;
+        }
+
+        $pendingTestStep = $this->course->pendingTestStepFor($user);
+
+        if ($pendingTestStep !== null) {
+            $this->riseLessonsReady = true;
+
+            return;
+        }
 
         $evaluationService = app(CourseEvaluationService::class);
 
@@ -391,24 +511,36 @@ class Step extends Page
 
     protected function embeddedCourseExitUrl(Authenticatable&FilamentLmsUserInterface $user): string
     {
-        $evaluationService = app(CourseEvaluationService::class);
+        // A pending evaluation only applies once non-test content is finished.
+        // The last lesson stays on screen so it can be read. Continue opens the
+        // test after those lessons are finished. Earned completion stays available
+        // when steps are added afterwards.
+        if (app(ScormProgressService::class)->nonTestContentCompletedByUser($this->course, $user)) {
+            $pendingTestStep = $this->course->pendingTestStepFor($user);
 
-        if ($evaluationService->hasPendingEvaluationForUser($this->course, $user->id)) {
-            $this->course->ensureEvaluationAssigned($user->id);
-
-            $evaluationUrl = $evaluationService->evaluationUrlForPrimaryCourse($this->course);
-
-            if ($evaluationUrl !== null) {
-                return $evaluationUrl;
+            if ($pendingTestStep !== null) {
+                return static::getUrlForStep($pendingTestStep);
             }
 
-            Notification::make()
-                ->title('Evaluation is not available yet')
-                ->body('The linked evaluation course does not have a form step configured. Please contact your administrator.')
-                ->warning()
-                ->send();
+            $evaluationService = app(CourseEvaluationService::class);
 
-            return Dashboard::getUrl();
+            if ($evaluationService->hasPendingEvaluationForUser($this->course, $user->id)) {
+                $this->course->ensureEvaluationAssigned($user->id);
+
+                $evaluationUrl = $evaluationService->evaluationUrlForPrimaryCourse($this->course);
+
+                if ($evaluationUrl !== null) {
+                    return $evaluationUrl;
+                }
+
+                Notification::make()
+                    ->title('Evaluation is not available yet')
+                    ->body('The linked evaluation course does not have a form step configured. Please contact your administrator.')
+                    ->warning()
+                    ->send();
+
+                return Dashboard::getUrl();
+            }
         }
 
         if ($this->course->completionPageAvailableForUser($user->id)) {
@@ -418,15 +550,21 @@ class Step extends Page
         return Dashboard::getUrl();
     }
 
-    public function shouldRegisterScormBridge(): bool
+    public function usesEmbeddedPlayerChrome(): bool
     {
         return $this->course->isEmbeddedPlayer()
+            && $this->step->material_type !== 'test';
+    }
+
+    public function shouldRegisterScormBridge(): bool
+    {
+        return $this->usesEmbeddedPlayerChrome()
             && $this->course->completionMode() === CompletionMode::Scorm12;
     }
 
     public function shouldRegisterHtml5Bridge(): bool
     {
-        return $this->course->isEmbeddedPlayer()
+        return $this->usesEmbeddedPlayerChrome()
             && $this->course->completionMode() === CompletionMode::Html5;
     }
 }

@@ -20,6 +20,8 @@ class TestStep extends Component
 
     public ?float $testGrade = null;
 
+    public ?string $gradingNotice = null;
+
     public ?FilamentFormUser $entry = null;
 
     protected $listeners = ['entrySaved'];
@@ -40,19 +42,25 @@ class TestStep extends Component
             ->where('user_id', $user->id)
             ->first();
 
-        // Always check test results if entry exists
         if ($this->entry) {
             $this->checkTestResults();
-            // If step was completed but test wasn't passed (and perfect score is required), uncomplete it
-            if ($this->testCompleted && $this->step->require_perfect_score && ! $this->testPassed) {
-                $this->testCompleted = false;
-            }
         }
     }
 
     public function render()
     {
-        return view('filament-lms::livewire.test-step');
+        $scoreMessage = $this->scoreMessage();
+        $requiredTestPercentage = $this->requiredTestPercentage();
+
+        return view('filament-lms::livewire.test-step', [
+            'scoreMessage' => $scoreMessage,
+            'showScoreActions' => $this->showScoreActions(),
+            'showCertificateRequirementNote' => $scoreMessage !== null && ! $this->testPassed,
+            'requiredTestPercentage' => $requiredTestPercentage,
+            'showOverallRequirementNote' => $requiredTestPercentage !== null && $requiredTestPercentage > 0,
+            'showNextButton' => $this->showNextButton(),
+            'nextButtonDisabled' => $this->nextButtonDisabled(),
+        ]);
     }
 
     public function entrySaved(FilamentFormUser $entry)
@@ -65,12 +73,12 @@ class TestStep extends Component
         $this->entry = $entry;
         $this->checkTestResults();
 
-        // Only complete the step if test passed (or if perfect score is not required)
-        if ($this->testPassed || ! $this->step->require_perfect_score) {
+        if ($this->testPassed) {
             $this->testCompleted = true;
             $this->step->complete(evaluationPrimaryCourseId: $this->evaluationPrimaryCourseId);
         } else {
             $this->testCompleted = false;
+            $this->revertUnpassedStep();
         }
     }
 
@@ -87,6 +95,7 @@ class TestStep extends Component
         $this->entry = null;
         $this->testPassed = false;
         $this->testGrade = null;
+        $this->gradingNotice = null;
         $this->testCompleted = false;
 
         // Reset step completion if it was marked as completed
@@ -104,29 +113,104 @@ class TestStep extends Component
         if (! $this->entry) {
             $this->testPassed = false;
             $this->testGrade = null;
+            $this->gradingNotice = null;
 
             return;
         }
 
-        $grade = $this->test->gradeEntry($this->entry);
+        $assessment = $this->test->progressAssessment($this->entry, $this->step);
+        $this->testPassed = $assessment['passed'];
+        $this->testGrade = $assessment['grade'];
+        $this->gradingNotice = $assessment['notice'];
+    }
 
-        // Check if grade is an Exception (error)
-        if ($grade instanceof \Exception) {
-            $this->testPassed = false;
-            $this->testGrade = null;
+    private function formattedTestGrade(): string
+    {
+        if ($this->testGrade === null) {
+            return '';
+        }
 
+        return rtrim(rtrim(number_format($this->testGrade, 2, '.', ''), '0'), '.');
+    }
+
+    private function requiredTestPercentage(): ?int
+    {
+        $percentage = $this->step->lesson->course->required_test_percentage;
+
+        if ($percentage === null) {
+            return null;
+        }
+
+        return (int) $percentage;
+    }
+
+    private function scoreMessage(): ?string
+    {
+        if ($this->testGrade === null || $this->testGrade >= 100.0 || $this->step->require_perfect_score) {
+            return null;
+        }
+
+        if ($this->step->completed_at && ! $this->testPassed) {
+            return null;
+        }
+
+        $requiredPercentage = $this->requiredTestPercentage();
+
+        if ($requiredPercentage === null || $requiredPercentage === 0) {
+            return null;
+        }
+
+        $grade = $this->formattedTestGrade();
+
+        if ($this->testPassed) {
+            return "You scored {$grade}%. You met the {$requiredPercentage}% requirement.";
+        }
+
+        $nextAction = $this->step->retryStep
+            ? 'Review the material or retake the test.'
+            : 'Retake the test.';
+
+        return "You scored {$grade}%. You need at least {$requiredPercentage}% before you can continue. {$nextAction}";
+    }
+
+    private function showScoreActions(): bool
+    {
+        if ($this->entry === null || $this->step->require_perfect_score) {
+            return false;
+        }
+
+        if ($this->testGrade === null) {
+            return ! $this->testPassed;
+        }
+
+        return $this->testGrade < 100.0;
+    }
+
+    private function showNextButton(): bool
+    {
+        if ($this->step->is_optional || $this->entry === null || $this->step->completed_at) {
+            return true;
+        }
+
+        return $this->testPassed;
+    }
+
+    private function nextButtonDisabled(): bool
+    {
+        if ($this->step->is_optional || $this->step->completed_at) {
+            return false;
+        }
+
+        return $this->entry === null || ! $this->testPassed;
+    }
+
+    private function revertUnpassedStep(): void
+    {
+        if (! $this->step->completed_at) {
             return;
         }
 
-        // Store the actual grade percentage
-        $this->testGrade = $grade;
-
-        // If require_perfect_score is enabled, test passes only if 100% correct
-        // Otherwise, any score passes
-        if ($this->step->require_perfect_score) {
-            $this->testPassed = $grade === 100.0;
-        } else {
-            $this->testPassed = true; // Allow any score to pass
-        }
+        $this->step->progress()->delete();
+        $this->step->unsetRelation('progress');
     }
 }

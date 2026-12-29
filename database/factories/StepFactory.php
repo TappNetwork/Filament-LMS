@@ -40,6 +40,8 @@ class StepFactory extends Factory
             'order' => 1,
             'material_type' => 'video',
             'material_id' => Video::factory()->lazy(),
+            'text_placement' => 'above',
+            'text_collapsed' => false,
         ];
     }
 

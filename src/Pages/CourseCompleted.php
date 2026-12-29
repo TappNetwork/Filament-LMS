@@ -79,7 +79,7 @@ final class CourseCompleted extends Page
 
     public function mount($courseSlug)
     {
-        $this->course = Course::where('slug', $courseSlug)->firstOrFail();
+        $this->course = Course::query()->where('slug', $courseSlug)->firstOr(fn () => abort(404));
         $evaluationService = app(CourseEvaluationService::class);
         $user = Auth::user();
 

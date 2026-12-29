@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use DOMDocument;
 use DOMElement;
 use DOMNode;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,7 @@ use Tapp\FilamentFormBuilder\Models\FilamentForm;
 use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
 use Tapp\FilamentLms\Contracts\FilamentLmsUserInterface;
 use Tapp\FilamentLms\Database\Factories\StepFactory;
+use Tapp\FilamentLms\Enums\TextPlacement;
 use Tapp\FilamentLms\Events\CourseStarted;
 use Tapp\FilamentLms\Events\StepCompleted;
 use Tapp\FilamentLms\Models\Traits\BelongsToTenant;
@@ -35,6 +37,8 @@ use Tapp\FilamentLms\Services\CourseEvaluationService;
  * @property string $slug
  * @property string $type
  * @property string|null $text
+ * @property TextPlacement|string $text_placement
+ * @property bool $text_collapsed
  * @property int|null $material_id
  * @property string|null $material_type
  * @property string|null $player_slide_id
@@ -62,9 +66,16 @@ class Step extends Model implements Sortable
 
     protected $table = 'lms_steps';
 
+    protected $attributes = [
+        'text_placement' => 'above',
+        'text_collapsed' => false,
+    ];
+
     protected $casts = [
         'is_optional' => 'boolean',
         'require_perfect_score' => 'boolean',
+        'text_placement' => TextPlacement::class,
+        'text_collapsed' => 'boolean',
     ];
 
     private const ALLOWED_RENDERED_TEXT_TAGS = [
@@ -124,6 +135,31 @@ class Step extends Model implements Sortable
     public function retryStep(): BelongsTo
     {
         return $this->belongsTo(Step::class, 'retry_step_id');
+    }
+
+    public function textPlacement(): TextPlacement
+    {
+        $placement = $this->text_placement;
+
+        if ($placement instanceof TextPlacement) {
+            return $placement;
+        }
+
+        return TextPlacement::tryFrom((string) $placement) ?? TextPlacement::Above;
+    }
+
+    public function textIsBelowMaterial(): bool
+    {
+        return $this->textPlacement() === TextPlacement::Below;
+    }
+
+    public function shouldCollapseText(): bool
+    {
+        if (blank($this->text) || blank($this->material_type)) {
+            return false;
+        }
+
+        return (bool) $this->text_collapsed;
     }
 
     public function getRenderedText(): string
@@ -213,6 +249,39 @@ class Step extends Model implements Sortable
         if ($element->getAttribute('target') === '_blank') {
             $element->setAttribute('rel', 'noopener noreferrer');
         }
+    }
+
+    public function testProgressAllowsCompletion(?Authenticatable $user = null): bool
+    {
+        if ($this->is_optional || $this->material_type !== 'test') {
+            return true;
+        }
+
+        $authenticatedUser = Auth::user();
+        $user = $user ?? ($authenticatedUser instanceof Authenticatable ? $authenticatedUser : null);
+
+        if ($user === null) {
+            return false;
+        }
+
+        $this->loadMissing(['material', 'lesson.course']);
+        $test = $this->material;
+
+        if (! $test instanceof Test) {
+            return true;
+        }
+
+        $userId = $user->getAuthIdentifier();
+        $entry = FilamentFormUser::query()
+            ->where('filament_form_id', $test->filament_form_id)
+            ->where('user_id', $userId)
+            ->first();
+
+        if (! $entry instanceof FilamentFormUser) {
+            return false;
+        }
+
+        return $test->progressAssessment($entry, $this)['passed'];
     }
 
     public function complete($user = null, ?int $evaluationPrimaryCourseId = null)

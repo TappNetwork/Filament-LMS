@@ -24,6 +24,7 @@ use Tapp\FilamentLms\Console\Commands\LmsMcpTokenCommand;
 use Tapp\FilamentLms\Console\Commands\MigrateAwardsToCertificateTemplatesCommand;
 use Tapp\FilamentLms\Console\Commands\ReconcileUserGroupMemberships;
 use Tapp\FilamentLms\Console\Commands\UpgradeAwardsCommand;
+use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 use Tapp\FilamentLms\Http\Middleware\EnsureLmsMcpAdmin;
 use Tapp\FilamentLms\Livewire\DocumentStep;
 use Tapp\FilamentLms\Livewire\FormStep;
@@ -38,10 +39,12 @@ use Tapp\FilamentLms\Livewire\VideoStep;
 use Tapp\FilamentLms\Livewire\ViewGradedEntry;
 use Tapp\FilamentLms\Livewire\VimeoVideo;
 use Tapp\FilamentLms\Mcp\LmsServer;
+use Tapp\FilamentLms\Mcp\Support\OptionalAbilityGroup;
 use Tapp\FilamentLms\Models\CourseUserGroup;
 use Tapp\FilamentLms\Observers\CourseUserGroupObserver;
 use Tapp\FilamentLms\Observers\UserGroupMembershipUserObserver;
 use Tapp\FilamentLms\Pages\CreateTestEntry;
+use Tapp\FilamentLms\Services\CertificatePdf\CertificatePdfGenerator;
 use Tapp\FilamentLms\UserGroups\UserGroupCriteriaRegistry;
 
 class FilamentLmsServiceProvider extends PackageServiceProvider
@@ -49,6 +52,11 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
     private const MCP_LOCAL_HANDLE = 'filament-lms';
 
     private const MCP_WEB_PATH = 'mcp/lms';
+
+    public function registeringPackage(): void
+    {
+        OptionalAbilityGroup::ensureRegistered();
+    }
 
     public function configurePackage(Package $package): void
     {
@@ -93,6 +101,9 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
                 'scope_lms_courses_unique_indexes_to_tenant',
                 'add_certificate_template_id_to_lms_courses_table',
                 'drop_award_from_lms_courses_table',
+                'create_lms_scorm_runtimes_table',
+                'change_text_to_longtext_on_lms_steps_table',
+                'add_text_placement_to_lms_steps_table',
             ])
             ->hasCommand(BackfillCourseCompletedAt::class)
             ->hasCommand(BackfillEmbeddedPlayerCourses::class)
@@ -110,6 +121,10 @@ class FilamentLmsServiceProvider extends PackageServiceProvider
 
     public function packageBooted()
     {
+        // The download route asks for the driver interface. The generator picks
+        // browsershot or cloudflare; tests can bind a fake in its place.
+        $this->app->bind(CertificatePdfDriver::class, CertificatePdfGenerator::class);
+
         // Load migrations for Orchestra Testbench
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
 

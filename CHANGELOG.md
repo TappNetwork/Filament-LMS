@@ -23,6 +23,62 @@ Full steps are in [UPGRADING.md](https://github.com/TappNetwork/Filament-LMS/blo
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.0...v6.0.0
 
+## v5.3.9 - 2026-12-18
+
+### What's Changed
+
+* Updates when Require perfect score if off by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/168
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.8...v5.3.9
+
+## v5.3.7 - 2026-12-14
+
+### What's Changed
+
+* Grade choice questions against the matching rubric answer so correct selections are not marked wrong by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/164
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.6...v5.3.7
+
+## v5.3.6 - 2026-12-10
+
+### What's Changed
+
+* Scope admin evaluation completions to the requested primary course by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/162
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.5...v5.3.6
+
+## v5.3.5 - 2026-12-05
+
+### What's Changed
+
+* Keep Rise lesson progress and open the test from "Continue to assessment" by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/160
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.4...v5.3.5
+
+## v5.3.4 - 2026-12-03
+
+### What's Changed
+
+* Keep SCORM course steps selected and fix exit course link by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/159
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.3...v5.3.4
+
+## v5.3.2 - 2026-11-17
+
+### What's Changed
+
+* Allow test on embedded SCORM courses by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/157
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.1...v5.3.2
+
+## v5.3.1 - 2026-11-13
+
+### What's Changed
+
+* Reverts #154 (breaking) on 5.x; login removal moves to v6.0.0. The LMS panel serves `/lms/login` again, so sites on `^5` keep working. (#156)
+
+**Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v5.3.0...v5.3.1
+
 ## v5.3.0 - 2026-11-12
 
 ### What's Changed
@@ -125,6 +181,10 @@ Tagged from `4.x` at `e6c16e9`.
 
 ## Unreleased
 
+### Fixed
+
+* Certificate PDF downloads no longer wait for `networkidle0`. Template images in `<img src>` and CSS are inlined as data URIs. Private, loopback, and link-local hosts are not fetched. Browsershot waits for `load` with an explicit timeout. An image that cannot be inlined, or a render that still throws, is reported and the learner is sent back with an error instead of a 500.
+
 ### Changed
 
 * Certificate PDF downloads can use Cloudflare Browser Rendering (same HTML as the in-browser certificate view) without requiring Puppeteer on Laravel Cloud. **Default remains browsershot** so existing Forge/sites need zero env changes.
@@ -214,8 +274,8 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump browserslist from 4.24.2 to 4.28.9 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/124
-* Bump brace-expansion from 1.1.11 to 1.1.18 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/125
+* Bump browserslist from 4.24.2 to 4.28.9 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/124
+* Bump brace-expansion from 1.1.11 to 1.1.18 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/125
 * Change unique course fields per tenant by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/128
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.7.8...v4.7.9
@@ -240,8 +300,8 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump shell-quote from 1.8.4 to 1.10.0 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/118
-* Bump postcss from 8.5.12 to 8.5.25 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/119
+* Bump shell-quote from 1.8.4 to 1.10.0 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/118
+* Bump postcss from 8.5.12 to 8.5.25 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/119
 * Add support to use navigation from another panel by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/120
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.7.5...v4.7.6
@@ -307,9 +367,9 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump shell-quote from 1.8.1 to 1.8.4 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/107
+* Bump shell-quote from 1.8.1 to 1.8.4 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/107
 * Use Node 24-compatible GitHub Actions by @swilla in https://github.com/TappNetwork/Filament-LMS/pull/108
-* Bump esbuild from 0.25.0 to 0.28.1 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/109
+* Bump esbuild from 0.25.0 to 0.28.1 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/109
 * Import Common Cartridge and SCORM packages by @swilla in https://github.com/TappNetwork/Filament-LMS/pull/105
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.4.2...v4.5.0
@@ -335,7 +395,7 @@ Breaking change: course certificates require certificate-builder templates. `lms
 ### What's Changed
 
 * Fix CI compatibility for Excel 4 and Laravel CSRF middleware by @swilla in https://github.com/TappNetwork/Filament-LMS/pull/101
-* Bump postcss from 8.4.49 to 8.5.12 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/102
+* Bump postcss from 8.4.49 to 8.5.12 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/102
 * Add import course by @andreia in https://github.com/TappNetwork/Filament-LMS/pull/96
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.3.1...v4.4.0
@@ -360,7 +420,7 @@ Breaking change: course certificates require certificate-builder templates. `lms
 
 ### What's Changed
 
-* Bump minimatch from 3.1.2 to 3.1.5 by @dependabot[bot] in https://github.com/TappNetwork/Filament-LMS/pull/97
+* Bump minimatch from 3.1.2 to 3.1.5 by @dependabot\[bot\] in https://github.com/TappNetwork/Filament-LMS/pull/97
 * Credits by @scottgrayson in https://github.com/TappNetwork/Filament-LMS/pull/98
 
 **Full Changelog**: https://github.com/TappNetwork/Filament-LMS/compare/v4.1.11...v4.2.0

@@ -16,6 +16,7 @@ use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Models\StepUser;
 use Tapp\FilamentLms\Models\Test;
 use Tapp\FilamentLms\Services\CourseProgressQueryService;
+use Tapp\FilamentLms\Services\TestAttemptHistory;
 
 final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
 {
@@ -52,6 +53,10 @@ final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
         if ($allowedPairs === []) {
             return [$this->emptySheet($singleName)];
         }
+
+        $testAttemptRows = $this->evaluationsOnly
+            ? []
+            : $this->testAttemptRows($allowedPairs, $people, $courseNames);
 
         $evaluationCourseIds = Course::query()
             ->whereNotNull('evaluation_course_id')
@@ -120,7 +125,11 @@ final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
         }
 
         if ($rowsByCourse === []) {
-            return [$this->emptySheet($singleName)];
+            if ($testAttemptRows === []) {
+                return [$this->emptySheet($singleName)];
+            }
+
+            return [new TestAttemptsSheet($testAttemptRows, $singleName)];
         }
 
         $missingCourseIds = array_diff(array_keys($rowsByCourse), array_keys($courseNames));
@@ -168,7 +177,46 @@ final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
             );
         }
 
+        if (! $this->evaluationsOnly && $testAttemptRows !== []) {
+            $sheets[] = new TestAttemptsSheet($testAttemptRows, $singleName);
+        }
+
         return $sheets;
+    }
+
+    /**
+     * @param  array<string, true>  $allowedPairs
+     * @param  array<int, array{first_name: string, last_name: string, email: string}>  $people
+     * @param  array<int, string>  $courseNames
+     * @return list<array{first_name: string, last_name: string, email: string, course: string, test: string, attempt_number: int, submitted_at: string, score: string, required_score: string, result: string}>
+     */
+    private function testAttemptRows(array $allowedPairs, array $people, array $courseNames): array
+    {
+        $attempts = app(TestAttemptHistory::class)->attemptsForPairs($allowedPairs);
+        $rows = [];
+
+        foreach ($attempts as $attempt) {
+            $person = $people[$attempt['user_id']] ?? null;
+
+            if ($person === null) {
+                continue;
+            }
+
+            $rows[] = [
+                'first_name' => $person['first_name'],
+                'last_name' => $person['last_name'],
+                'email' => $person['email'],
+                'course' => $courseNames[$attempt['course_id']] ?? '',
+                'test' => $attempt['test'],
+                'attempt_number' => $attempt['attempt_number'],
+                'submitted_at' => $attempt['submitted_at'],
+                'score' => $attempt['score'] === null ? '' : rtrim(rtrim(number_format($attempt['score'], 2, '.', ''), '0'), '.'),
+                'required_score' => $attempt['required_test_percentage'] === null ? '' : (string) $attempt['required_test_percentage'],
+                'result' => $attempt['passed'] ? 'Passed' : 'Failed',
+            ];
+        }
+
+        return $rows;
     }
 
     /**

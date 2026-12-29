@@ -293,8 +293,9 @@ test('exports test step answers on the course answers sheet', function (): void 
 
     $sheets = (new CourseEvaluationEntriesExport($report, evaluationsOnly: false))->sheets();
 
-    expect($sheets)->toHaveCount(1);
+    expect($sheets)->toHaveCount(2);
     expect($sheets[0]->title())->toBe('Safety Quiz');
+    expect($sheets[1]->title())->toBe('Test attempts');
     expect($sheets[0]->headings())->toBe([
         'First Name',
         'Last Name',
@@ -361,12 +362,14 @@ test('does not export the test rubric as a learner row', function (): void {
 
     $sheets = (new CourseEvaluationEntriesExport($report, evaluationsOnly: false))->sheets();
 
-    expect($sheets)->toHaveCount(1);
+    expect($sheets)->toHaveCount(2);
     expect($sheets[0]->array())->toHaveCount(1);
     expect($sheets[0]->array()[0][2])->toBe('taylor@example.com');
     expect($sheets[0]->array()[0][5])->toBe('No');
     expect(collect($sheets[0]->array())->pluck(2)->all())->not->toContain('alex@example.com');
     expect(collect($sheets[0]->array())->pluck(5)->all())->not->toContain('Yes');
+    expect($sheets[1]->title())->toBe('Test attempts');
+    expect(collect($sheets[1]->array())->flatten()->all())->not->toContain('alex@example.com');
 });
 
 test('does not export test answers for a learner outside the filtered report', function (): void {
@@ -408,10 +411,13 @@ test('does not export test answers for a learner outside the filtered report', f
 
     $sheets = (new CourseEvaluationEntriesExport($filteredToIncluded, evaluationsOnly: false))->sheets();
 
-    expect($sheets)->toHaveCount(1);
+    expect($sheets)->toHaveCount(2);
     expect($sheets[0]->array())->toHaveCount(1);
     expect($sheets[0]->array()[0][2])->toBe('taylor@example.com');
     expect($sheets[0]->array()[0][5])->toBe('Yes');
+    expect($sheets[1]->title())->toBe('Test attempts');
+    expect($sheets[1]->array())->toHaveCount(1);
+    expect($sheets[1]->array()[0][2])->toBe('taylor@example.com');
 });
 
 test('keeps form step answers and still excludes evaluation answers from the course export', function (): void {
@@ -499,12 +505,14 @@ test('keeps form step answers and still excludes evaluation answers from the cou
     expect($evaluationSheets[0]->array())->toHaveCount(1);
     expect($evaluationSheets[0]->array()[0][5])->toBe('Agree');
 
-    expect($courseSheets)->toHaveCount(1);
+    expect($courseSheets)->toHaveCount(2);
     expect($courseSheets[0]->title())->toBe('Safe Arms for Babies');
     expect($courseSheets[0]->array())->toHaveCount(2);
     expect($courseSheets[0]->array()[0][5])->toBe('Yes');
     expect($courseSheets[0]->array()[1][6])->toBe('Yes');
     expect(collect($courseSheets[0]->array())->flatten()->all())->not->toContain('Agree');
+    expect($courseSheets[1]->title())->toBe('Test attempts');
+    expect(collect($courseSheets[1]->array())->flatten()->all())->not->toContain('Agree');
 });
 
 test('returns an empty course answers sheet when the course has no form or test submissions', function (): void {

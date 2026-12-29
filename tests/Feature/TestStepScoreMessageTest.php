@@ -162,6 +162,8 @@ test('a perfect score shows no extra score message', function () {
         ->call('entrySaved', $attempt['entry'])
         ->assertDontSee('You scored')
         ->assertDontSee("You didn't get a perfect score")
+        ->assertSee('Review Material')
+        ->assertSee('Retake Test')
         ->assertSee('next-button');
 
     expect($attempt['step']->fresh()->completed_at)->not->toBeNull();

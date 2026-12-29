@@ -13,12 +13,14 @@ use Laravel\Mcp\ResponseFactory;
 use Tapp\FilamentLms\Mcp\LmsTool;
 use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Models\Video;
+use Tapp\FilamentMcp\Attributes\AbilityGroup;
 
+#[AbilityGroup('LMS')]
 class UpdateStep extends LmsTool
 {
     protected string $name = 'update_step';
 
-    protected string $description = 'Update a step name, slug, lesson, optional flag, transcript text, or video name/url.';
+    protected string $description = 'Update a step name, slug, lesson, optional flag, transcript text, text placement, collapsed text, or video name/url.';
 
     public function schema(JsonSchema $schema): array
     {
@@ -29,6 +31,8 @@ class UpdateStep extends LmsTool
             'lesson_id' => $schema->integer()->description('Lesson ID.'),
             'is_optional' => $schema->boolean()->description('Whether the step can be skipped.'),
             'text' => $schema->string()->description('Optional transcript or supporting text.'),
+            'text_placement' => $schema->string()->description('Where step text appears relative to the material: above or below. Defaults to above.'),
+            'text_collapsed' => $schema->boolean()->description('Whether step text starts collapsed behind an expand control. Text-only steps stay expanded.'),
             'video_url' => $schema->string()->description('YouTube or Vimeo URL.'),
             'video_name' => $schema->string()->description('Video record name.'),
         ];
@@ -47,6 +51,8 @@ class UpdateStep extends LmsTool
             'lesson_id' => ['sometimes', 'integer', 'exists:lms_lessons,id'],
             'is_optional' => ['sometimes', 'boolean'],
             'text' => ['sometimes', 'nullable', 'string'],
+            'text_placement' => ['sometimes', 'string', 'in:above,below'],
+            'text_collapsed' => ['sometimes', 'boolean'],
             'video_url' => ['sometimes', 'nullable', 'string'],
             'video_name' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
@@ -68,7 +74,7 @@ class UpdateStep extends LmsTool
         }
 
         $step = DB::transaction(function () use ($step, $validated, $url): Step {
-            $step->update(collect($validated)->only(['name', 'slug', 'lesson_id', 'is_optional', 'text'])->all());
+            $step->update(collect($validated)->only(['name', 'slug', 'lesson_id', 'is_optional', 'text', 'text_placement', 'text_collapsed'])->all());
 
             if (isset($validated['video_url']) || isset($validated['video_name'])) {
                 $video = $step->material instanceof Video ? $step->material : null;

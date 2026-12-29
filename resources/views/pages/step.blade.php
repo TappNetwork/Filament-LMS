@@ -1,19 +1,13 @@
 <x-filament-panels::page>
-    @if($step->text)
-        @if(is_null($step->material_type))
-            {{-- Text-only step: fi-prose styles markdown output (headings, bold, lists, etc.) --}}
-            <x-filament::section class="max-w-3xl mx-auto">
-                <div class="fi-prose">
-                    {!! \Illuminate\Support\Str::markdown($step->text) !!}
-                </div>
-            </x-filament::section>
-        @else
-            <x-filament::section>
-                <div class="fi-prose">
-                    {!! \Illuminate\Support\Str::markdown($step->text) !!}
-                </div>
-            </x-filament::section>
-        @endif
+    @php
+        $hasStepText = filled($step->text);
+        $placeTextBelowMaterial = $hasStepText
+            && filled($step->material_type)
+            && $step->textIsBelowMaterial();
+    @endphp
+
+    @if ($hasStepText && ! $placeTextBelowMaterial)
+        <x-filament-lms::step-text :step="$step" />
     @endif
 
     @if (is_null($step->material_type))
@@ -61,5 +55,9 @@
         <livewire:library-link-step :step="$step"/>
     @else
         unsupported material type: {{ $step->material_type }}
+    @endif
+
+    @if ($hasStepText && $placeTextBelowMaterial)
+        <x-filament-lms::step-text :step="$step" />
     @endif
 </x-filament-panels::page>

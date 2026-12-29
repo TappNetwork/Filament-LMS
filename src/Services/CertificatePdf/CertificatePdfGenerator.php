@@ -7,7 +7,7 @@ namespace Tapp\FilamentLms\Services\CertificatePdf;
 use InvalidArgumentException;
 use Tapp\FilamentLms\Contracts\CertificatePdfDriver;
 
-final class CertificatePdfGenerator
+final class CertificatePdfGenerator implements CertificatePdfDriver
 {
     public function driver(?string $name = null): CertificatePdfDriver
     {

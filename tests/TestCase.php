@@ -164,12 +164,27 @@ abstract class TestCase extends Orchestra
             $table->string('slug');
             $table->unsignedBigInteger('material_id')->nullable();
             $table->string('material_type')->nullable();
-            $table->text('text')->nullable();
+            $table->longText('text')->nullable();
+            $table->string('text_placement', 16)->default('above');
+            $table->boolean('text_collapsed')->default(false);
             $table->string('player_slide_id')->nullable();
             $table->foreignId('retry_step_id')->nullable()->constrained('lms_steps')->onDelete('set null');
             $table->boolean('require_perfect_score')->default(false);
             $table->timestamps();
             $table->softDeletes();
+        });
+
+        $app['db']->connection()->getSchemaBuilder()->create('lms_scorm_runtimes', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('course_id')->constrained('lms_courses')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->string('lesson_status')->nullable();
+            $table->string('lesson_location')->nullable();
+            $table->longText('suspend_data')->nullable();
+            $table->string('score')->nullable();
+            $table->string('exit_mode', 32)->nullable();
+            $table->timestamps();
+            $table->unique(['course_id', 'user_id']);
         });
 
         // Create lms_step_user table

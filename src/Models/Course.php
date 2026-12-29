@@ -33,7 +33,9 @@ use Tapp\FilamentLms\Pages\Dashboard;
 use Tapp\FilamentLms\Pages\Step as StepPage;
 use Tapp\FilamentLms\Services\CourseAssignmentNotifier;
 use Tapp\FilamentLms\Services\CourseEvaluationService;
+use Tapp\FilamentLms\Services\ScormProgressService;
 use Tapp\FilamentLms\Support\CertificateBuilder;
+use Tapp\FilamentLms\Support\RiseSuspendData;
 use Tapp\FilamentLms\Traits\HasMediaUrl;
 use Tapp\FilamentLms\UserGroups\CourseAccessResolver;
 
@@ -466,34 +468,175 @@ final class Course extends Model implements HasMedia
             ? $this->lessons
             : $this->lessons()->with('steps')->get();
 
-        // Only lessons with non-test steps are trackable; test-only lessons are never
-        // marked complete and must not inflate the denominator below 100%.
-        $lastTrackableSteps = $lessons
-            ->map(function (Lesson $lesson): ?Step {
-                $steps = $lesson->relationLoaded('steps')
-                    ? $lesson->steps
-                    : $lesson->steps()->get();
+        // Each lesson contributes its last non-test step (the SCORM module), and every
+        // test step is its own unit so progress stays below 100% until the test is passed.
+        /** @var list<array{id: int|string, test: bool}> $units */
+        $units = [];
 
-                $eligibleSteps = $steps
-                    ->filter(fn (Step $step): bool => $step->material_type !== 'test')
-                    ->sortBy('order')
-                    ->values();
+        foreach ($lessons as $lesson) {
+            $steps = $lesson->relationLoaded('steps')
+                ? $lesson->steps
+                : $lesson->steps()->get();
 
-                return $eligibleSteps->isEmpty() ? null : $eligibleSteps->last();
-            })
-            ->filter();
+            $lastContentStep = $steps
+                ->filter(fn (Step $step): bool => $step->material_type !== 'test')
+                ->sortBy('order')
+                ->last();
 
-        if ($lastTrackableSteps->isEmpty()) {
+            if ($lastContentStep instanceof Step) {
+                $units[] = ['id' => $lastContentStep->id, 'test' => false];
+            }
+
+            foreach ($steps as $step) {
+                if ($step->material_type === 'test') {
+                    $units[] = ['id' => $step->id, 'test' => true];
+                }
+            }
+        }
+
+        if ($units === []) {
             return 0;
         }
 
-        $completedLessons = StepUser::query()
+        $completedIds = StepUser::query()
             ->where('user_id', $userId)
-            ->whereIn('step_id', $lastTrackableSteps->pluck('id'))
+            ->whereIn('step_id', array_column($units, 'id'))
             ->whereNotNull('completed_at')
-            ->count();
+            ->pluck('step_id');
 
-        return ($completedLessons / $lastTrackableSteps->count()) * 100;
+        $packageFraction = $this->embeddedScormPackageFraction($userId);
+        $earned = 0.0;
+
+        foreach ($units as $unit) {
+            if ($completedIds->contains($unit['id'])) {
+                $earned += 1;
+
+                continue;
+            }
+
+            if (! $unit['test']) {
+                $earned += $packageFraction;
+            }
+        }
+
+        return ($earned / count($units)) * 100;
+    }
+
+    /**
+     * Fraction (0–1) of the embedded SCORM package the learner has finished.
+     * Rise reports this inside suspend_data as progress.p, progress.percentComplete,
+     * or the per-lesson percent at progress.lessons[index].p.
+     * A passed or completed status counts as the whole package.
+     */
+    private function embeddedScormPackageFraction(int|string $userId): float
+    {
+        if (! app(ScormProgressService::class)->scormRuntimeTableExists()) {
+            return 0;
+        }
+
+        $runtime = ScormRuntime::query()
+            ->where('course_id', $this->id)
+            ->where('user_id', $userId)
+            ->first();
+
+        if (! $runtime instanceof ScormRuntime) {
+            return 0;
+        }
+
+        $status = mb_strtolower((string) $runtime->lesson_status);
+
+        if (in_array($status, ['completed', 'passed'], true)) {
+            return 1;
+        }
+
+        $percent = RiseSuspendData::progressPercent(
+            $runtime->suspend_data,
+            $this->riseTrackedLessonCount(),
+        );
+
+        if ($percent === null) {
+            return 0;
+        }
+
+        return $percent / 100;
+    }
+
+    /**
+     * True when the bookmark has finished every block, slide, and quiz in the package.
+     * Rise can leave the SCORM status incomplete on the last screen, because its
+     * finish call only runs when the displayed percent changes.
+     */
+    public function embeddedRiseContentIsComplete(?string $suspendData): bool
+    {
+        $lessonCount = $this->riseTrackedLessonCount();
+
+        if ($lessonCount === null || $lessonCount < 1) {
+            return false;
+        }
+
+        $completed = RiseSuspendData::completedLessonCount($suspendData);
+
+        return $completed !== null && $completed >= $lessonCount;
+    }
+
+    /**
+     * Block, slide, and quiz lessons in the embedded Rise package.
+     * Cached for the request so course cards do not re-read the package.
+     */
+    private function riseTrackedLessonCount(): ?int
+    {
+        $step = $this->launchStep();
+        $document = $step?->material;
+
+        if (! $document instanceof Document) {
+            return null;
+        }
+
+        $root = $document->scormPackageRoot();
+
+        if ($root === null) {
+            return null;
+        }
+
+        $runtimeData = $root.'/scormcontent/runtime-data.js';
+
+        if (! is_file($runtimeData)) {
+            return null;
+        }
+
+        static $counts = [];
+        $key = $runtimeData.'|'.filemtime($runtimeData);
+
+        if (! array_key_exists($key, $counts)) {
+            $contents = file_get_contents($runtimeData);
+            $counts[$key] = is_string($contents)
+                ? RiseSuspendData::trackedLessonCountFromRuntimeData($contents)
+                : null;
+        }
+
+        return $counts[$key];
+    }
+
+    /**
+     * First test step, in course order, that the user has not passed.
+     */
+    public function pendingTestStepFor(Authenticatable $user): ?Step
+    {
+        $testSteps = $this->getOrderedTestSteps();
+
+        if ($testSteps->isEmpty()) {
+            return null;
+        }
+
+        $completedStepIds = StepUser::query()
+            ->where('user_id', $user->getAuthIdentifier())
+            ->whereIn('step_id', $testSteps->pluck('id'))
+            ->whereNotNull('completed_at')
+            ->pluck('step_id');
+
+        return $testSteps->first(
+            fn (Step $step): bool => ! $completedStepIds->contains($step->id),
+        );
     }
 
     public function certificateUrl(): string

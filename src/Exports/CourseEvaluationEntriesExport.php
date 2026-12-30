@@ -14,7 +14,9 @@ use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Models\StepUser;
+use Tapp\FilamentLms\Models\Test;
 use Tapp\FilamentLms\Services\CourseProgressQueryService;
+use Tapp\FilamentLms\Services\TestAttemptHistory;
 
 final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
 {
@@ -51,6 +53,10 @@ final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
         if ($allowedPairs === []) {
             return [$this->emptySheet($singleName)];
         }
+
+        $testAttemptRows = $this->evaluationsOnly
+            ? []
+            : $this->testAttemptRows($allowedPairs, $people, $courseNames);
 
         $evaluationCourseIds = Course::query()
             ->whereNotNull('evaluation_course_id')
@@ -114,8 +120,16 @@ final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
             ];
         }
 
+        if (! $this->evaluationsOnly) {
+            $this->appendTestStepRows($allowedPairs, $people, $courseNames, $rowsByCourse);
+        }
+
         if ($rowsByCourse === []) {
-            return [$this->emptySheet($singleName)];
+            if ($testAttemptRows === []) {
+                return [$this->emptySheet($singleName)];
+            }
+
+            return [new TestAttemptsSheet($testAttemptRows, $singleName)];
         }
 
         $missingCourseIds = array_diff(array_keys($rowsByCourse), array_keys($courseNames));
@@ -163,7 +177,157 @@ final class CourseEvaluationEntriesExport implements Export, WithMultipleSheets
             );
         }
 
+        if (! $this->evaluationsOnly && $testAttemptRows !== []) {
+            $sheets[] = new TestAttemptsSheet($testAttemptRows, $singleName);
+        }
+
         return $sheets;
+    }
+
+    /**
+     * @param  array<string, true>  $allowedPairs
+     * @param  array<int, array{first_name: string, last_name: string, email: string}>  $people
+     * @param  array<int, string>  $courseNames
+     * @return list<array{first_name: string, last_name: string, email: string, course: string, test: string, attempt_number: int, submitted_at: string, score: string, required_score: string, result: string}>
+     */
+    private function testAttemptRows(array $allowedPairs, array $people, array $courseNames): array
+    {
+        $attempts = app(TestAttemptHistory::class)->attemptsForPairs($allowedPairs);
+        $rows = [];
+
+        foreach ($attempts as $attempt) {
+            $person = $people[$attempt['user_id']] ?? null;
+
+            if ($person === null) {
+                continue;
+            }
+
+            $rows[] = [
+                'first_name' => $person['first_name'],
+                'last_name' => $person['last_name'],
+                'email' => $person['email'],
+                'course' => $courseNames[$attempt['course_id']] ?? '',
+                'test' => $attempt['test'],
+                'attempt_number' => $attempt['attempt_number'],
+                'submitted_at' => $attempt['submitted_at'],
+                'score' => $attempt['score'] === null ? '' : rtrim(rtrim(number_format($attempt['score'], 2, '.', ''), '0'), '.'),
+                'required_score' => $attempt['required_test_percentage'] === null ? '' : (string) $attempt['required_test_percentage'],
+                'result' => $attempt['passed'] ? 'Passed' : 'Failed',
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, true>  $allowedPairs
+     * @param  array<int, array{first_name: string, last_name: string, email: string}>  $people
+     * @param  array<int, string>  $courseNames
+     * @param  array<int, list<array{first_name: string, last_name: string, email: string, course: string, submitted_at: string, answers: array<string, string>}>>  $rowsByCourse
+     */
+    private function appendTestStepRows(
+        array $allowedPairs,
+        array $people,
+        array $courseNames,
+        array &$rowsByCourse,
+    ): void {
+        $testSteps = Step::query()
+            ->where('material_type', 'test')
+            ->whereHas('lesson', function (EloquentBuilder $query) use ($courseNames): void {
+                $query->whereIn('course_id', array_keys($courseNames));
+            })
+            ->with(['lesson', 'material'])
+            ->get();
+
+        if ($testSteps->isEmpty()) {
+            return;
+        }
+
+        /** @var array<int, list<int>> $learnerIdsByCourse */
+        $learnerIdsByCourse = [];
+
+        foreach (array_keys($allowedPairs) as $pair) {
+            [$userId, $courseId] = array_map(intval(...), explode('-', $pair, 2));
+            $learnerIdsByCourse[$courseId][] = $userId;
+        }
+
+        /** @var list<int> $formIds */
+        $formIds = [];
+        /** @var list<int> $rubricIds */
+        $rubricIds = [];
+
+        foreach ($testSteps as $step) {
+            $test = $step->material;
+
+            if (! $test instanceof Test || $test->filament_form_id === null) {
+                continue;
+            }
+
+            $formIds[] = (int) $test->filament_form_id;
+
+            if ($test->filament_form_user_id !== null) {
+                $rubricIds[] = (int) $test->filament_form_user_id;
+            }
+        }
+
+        $formIds = array_values(array_unique($formIds));
+        $rubricIds = array_values(array_unique($rubricIds));
+
+        if ($formIds === []) {
+            return;
+        }
+
+        $entries = FilamentFormUser::query()
+            ->whereIn('filament_form_id', $formIds)
+            ->whereIn('user_id', array_keys($people))
+            ->when(
+                $rubricIds !== [],
+                fn (EloquentBuilder $query): EloquentBuilder => $query->whereNotIn('id', $rubricIds),
+            )
+            ->orderBy('id')
+            ->get();
+
+        /** @var array<int, array<int, FilamentFormUser>> $entriesByFormAndUser */
+        $entriesByFormAndUser = [];
+
+        foreach ($entries as $entry) {
+            $formId = (int) $entry->getAttribute('filament_form_id');
+            $userId = (int) $entry->getAttribute('user_id');
+
+            if (! isset($entriesByFormAndUser[$formId][$userId])) {
+                $entriesByFormAndUser[$formId][$userId] = $entry;
+            }
+        }
+
+        foreach ($testSteps as $step) {
+            $lesson = $step->lesson;
+            $test = $step->material;
+
+            if (! $test instanceof Test || $test->filament_form_id === null) {
+                continue;
+            }
+
+            $courseId = (int) $lesson->course_id;
+            $formId = (int) $test->filament_form_id;
+
+            foreach ($learnerIdsByCourse[$courseId] ?? [] as $userId) {
+                $entry = $entriesByFormAndUser[$formId][$userId] ?? null;
+
+                if (! $entry instanceof FilamentFormUser || ! isset($people[$userId])) {
+                    continue;
+                }
+
+                $person = $people[$userId];
+                $rowsByCourse[$courseId][] = [
+                    'first_name' => $person['first_name'],
+                    'last_name' => $person['last_name'],
+                    'email' => $person['email'],
+                    'course' => '',
+                    'submitted_at' => $this->submittedAt($entry),
+                    'answers' => $this->answers($entry),
+                ];
+            }
+        }
     }
 
     private function emptySheet(bool $singleName): CourseEvaluationEntriesSheet

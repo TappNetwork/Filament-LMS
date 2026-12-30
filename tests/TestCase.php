@@ -282,6 +282,23 @@ abstract class TestCase extends Orchestra
             $table->timestamps();
         });
 
+        $app['db']->connection()->getSchemaBuilder()->create('lms_test_attempts', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('course_id')->constrained('lms_courses')->cascadeOnDelete();
+            $table->foreignId('step_id')->constrained('lms_steps')->cascadeOnDelete();
+            $table->foreignId('test_id')->constrained('lms_tests')->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->unsignedInteger('attempt_number');
+            $table->timestamp('submitted_at');
+            $table->json('answers');
+            $table->decimal('score', 5, 2)->nullable();
+            $table->unsignedTinyInteger('required_test_percentage')->nullable();
+            $table->boolean('passed');
+            $table->timestamps();
+            $table->unique(['user_id', 'step_id', 'attempt_number']);
+            $table->index(['user_id', 'course_id']);
+        });
+
         // Create lms_images table
         $app['db']->connection()->getSchemaBuilder()->create('lms_images', function (Blueprint $table) {
             $table->id();

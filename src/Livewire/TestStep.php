@@ -3,10 +3,12 @@
 namespace Tapp\FilamentLms\Livewire;
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Tapp\FilamentFormBuilder\Models\FilamentFormUser;
 use Tapp\FilamentLms\Models\Step;
 use Tapp\FilamentLms\Models\Test;
+use Tapp\FilamentLms\Services\TestAttemptHistory;
 
 class TestStep extends Component
 {
@@ -88,24 +90,31 @@ class TestStep extends Component
             return;
         }
 
-        // Delete the old submission
-        $this->entry->delete();
+        $entry = $this->entry;
+        $step = $this->step;
+        $test = $this->test;
 
-        // Reset entry and completion status
+        DB::transaction(function () use ($entry, $step, $test): void {
+            $step->loadMissing(['lesson.course']);
+
+            app(TestAttemptHistory::class)->archiveCurrentSubmission($entry, $step, $test);
+
+            $entry->delete();
+
+            if ($step->completed_at) {
+                $step->progress()->delete();
+            }
+
+            $course = $step->lesson->course;
+            $course->users()->updateExistingPivot(Auth::id(), ['completed_at' => null]);
+        });
+
         $this->entry = null;
         $this->testPassed = false;
         $this->testGrade = null;
         $this->gradingNotice = null;
         $this->testCompleted = false;
-
-        // Reset step completion if it was marked as completed
-        if ($this->step->completed_at) {
-            $this->step->progress()->delete();
-        }
-
-        // Clear course completion so it can be re-evaluated after the retake
-        $course = $this->step->lesson->course;
-        $course->users()->updateExistingPivot(Auth::id(), ['completed_at' => null]);
+        $this->step->unsetRelation('progress');
     }
 
     private function checkTestResults(): void
@@ -183,7 +192,13 @@ class TestStep extends Component
             return ! $this->testPassed;
         }
 
-        return $this->testGrade < 100.0;
+        if ($this->testGrade < 100.0) {
+            return true;
+        }
+
+        $requiredPercentage = $this->requiredTestPercentage();
+
+        return $requiredPercentage !== null && $requiredPercentage > 0;
     }
 
     private function showNextButton(): bool

@@ -4,6 +4,8 @@ namespace Tapp\FilamentLms\Pages;
 
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Pages\Page;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -23,6 +25,7 @@ use Tapp\FilamentLms\Exports\CourseProgressExport;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Models\CourseProgressReportRow;
 use Tapp\FilamentLms\Services\CourseProgressQueryService;
+use Tapp\FilamentLms\Services\TestAttemptHistory;
 
 class Reporting extends Page implements HasTable
 {
@@ -198,6 +201,17 @@ class Reporting extends Page implements HasTable
                     ->searchable()
                     ->attribute('user_id'),
             ], layout: FiltersLayout::AboveContentCollapsible)
+            ->recordActions([
+                Action::make('testAttempts')
+                    ->label('Test attempts')
+                    ->icon('heroicon-o-clipboard-document-check')
+                    ->visible(fn (Model|array $record): bool => $this->learnerHasTestAttempts($record))
+                    ->authorize(fn (): bool => static::canAccess())
+                    ->modalHeading('Test attempts')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close')
+                    ->schema(fn (Model|array $record): array => $this->testAttemptsSchema($record)),
+            ])
             ->headerActions([
                 Action::make('export')
                     ->label('Export')
@@ -239,5 +253,71 @@ class Reporting extends Page implements HasTable
         }
 
         return $query;
+    }
+
+    private function learnerHasTestAttempts(Model|array $record): bool
+    {
+        if (! static::canAccess()) {
+            return false;
+        }
+
+        return app(TestAttemptHistory::class)->learnerHasAttempts(
+            (int) data_get($record, 'user_id'),
+            (int) data_get($record, 'course_id'),
+        );
+    }
+
+    /**
+     * @return array<int, RepeatableEntry>
+     */
+    private function testAttemptsSchema(Model|array $record): array
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $attempts = app(TestAttemptHistory::class)->forLearnerCourse(
+            (int) data_get($record, 'user_id'),
+            (int) data_get($record, 'course_id'),
+        );
+
+        return [
+            RepeatableEntry::make('attempts')
+                ->hiddenLabel()
+                ->state(array_map(function (array $attempt): array {
+                    return [
+                        'test' => $attempt['test'],
+                        'attempt_number' => $attempt['attempt_number'],
+                        'submitted_at' => $attempt['submitted_at'],
+                        'score' => $attempt['score'] === null ? '—' : rtrim(rtrim(number_format($attempt['score'], 2, '.', ''), '0'), '.').'%',
+                        'required_score' => $attempt['required_test_percentage'] === null ? '—' : $attempt['required_test_percentage'].'%',
+                        'result' => $attempt['passed'] ? 'Passed' : 'Failed',
+                        'answers' => array_map(fn (array $answer): array => [
+                            'question' => $answer['question'],
+                            'answer' => $answer['answer'],
+                            'grade' => $answer['correct'] === null ? 'Ungraded' : ($answer['correct'] ? 'Correct' : 'Incorrect'),
+                        ], $attempt['answers']),
+                    ];
+                }, $attempts))
+                ->schema([
+                    TextEntry::make('test')->label('Test'),
+                    TextEntry::make('attempt_number')->label('Attempt'),
+                    TextEntry::make('submitted_at')->label('Submitted'),
+                    TextEntry::make('score')->label('Score'),
+                    TextEntry::make('required_score')->label('Required score'),
+                    TextEntry::make('result')
+                        ->label('Result')
+                        ->badge()
+                        ->color(fn (?string $state): string => $state === 'Passed' ? 'success' : 'danger'),
+                    RepeatableEntry::make('answers')
+                        ->label('Graded answers')
+                        ->schema([
+                            TextEntry::make('question')->label('Question'),
+                            TextEntry::make('answer')->label('Answer'),
+                            TextEntry::make('grade')->label('Grade'),
+                        ])
+                        ->columns(3)
+                        ->columnSpanFull(),
+                ])
+                ->columns(3),
+        ];
     }
 }

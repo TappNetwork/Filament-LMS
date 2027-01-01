@@ -20,6 +20,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -133,12 +134,14 @@ final class CourseMaterialForm
             return $material;
         }
 
-        $material = new $class;
-        $material->fill(self::attributes($type, $data));
-        $material->save();
-        $schema->model($material)->saveRelationships();
+        return DB::transaction(function () use ($class, $type, $data, $schema): Model {
+            $material = new $class;
+            $material->fill(self::attributes($type, $data));
+            $material->save();
+            $schema->model($material)->saveRelationships();
 
-        return $material;
+            return $material;
+        });
     }
 
     /**
@@ -206,15 +209,19 @@ final class CourseMaterialForm
             ],
             'document' => [
                 $name,
-                SpatieMediaLibraryFileUpload::make('file')
-                    ->label(__('filament-lms::course-editor.material.fields.file'))
-                    ->required(fn (Get $get): bool => blank($get('existing_id'))),
-                SpatieMediaLibraryFileUpload::make('preview')
-                    ->collection('preview')
-                    ->label(__('filament-lms::course-editor.material.fields.preview_image'))
-                    ->image()
-                    ->maxFiles(1)
-                    ->helperText(__('filament-lms::course-editor.material.fields.preview_image_helper')),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('file')
+                        ->label(__('filament-lms::course-editor.material.fields.file'))
+                        ->required(fn (Get $get): bool => blank($get('existing_id'))),
+                ),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('preview')
+                        ->collection('preview')
+                        ->label(__('filament-lms::course-editor.material.fields.preview_image'))
+                        ->image()
+                        ->maxFiles(1)
+                        ->helperText(__('filament-lms::course-editor.material.fields.preview_image_helper')),
+                ),
             ],
             'link' => [
                 $name,
@@ -223,19 +230,23 @@ final class CourseMaterialForm
                     ->live(onBlur: true)
                     ->activeUrl()
                     ->required(fn (Get $get): bool => blank($get('existing_id'))),
-                SpatieMediaLibraryFileUpload::make('preview')
-                    ->collection('preview')
-                    ->label(__('filament-lms::course-editor.material.fields.preview_image'))
-                    ->helperText(__('filament-lms::course-editor.material.fields.link_preview_helper'))
-                    ->image(),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('preview')
+                        ->collection('preview')
+                        ->label(__('filament-lms::course-editor.material.fields.preview_image'))
+                        ->helperText(__('filament-lms::course-editor.material.fields.link_preview_helper'))
+                        ->image(),
+                ),
             ],
             'image' => [
                 $name,
-                SpatieMediaLibraryFileUpload::make('image')
-                    ->label(__('filament-lms::course-editor.material.fields.image'))
-                    ->collection('image')
-                    ->image()
-                    ->required(fn (Get $get): bool => blank($get('existing_id'))),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('image')
+                        ->label(__('filament-lms::course-editor.material.fields.image'))
+                        ->collection('image')
+                        ->image()
+                        ->required(fn (Get $get): bool => blank($get('existing_id'))),
+                ),
             ],
             'test' => [
                 $name,

@@ -27,6 +27,7 @@ use Tapp\FilamentLms\Models\Link;
 use Tapp\FilamentLms\Resources\LinkResource\Pages\CreateLink;
 use Tapp\FilamentLms\Resources\LinkResource\Pages\EditLink;
 use Tapp\FilamentLms\Resources\LinkResource\Pages\ListLinks;
+use Tapp\FilamentLms\Support\MediaLibraryUpload;
 
 class LinkResource extends Resource
 {
@@ -70,10 +71,12 @@ class LinkResource extends Resource
                 TextInput::make('url')
                     ->activeUrl()
                     ->required(),
-                SpatieMediaLibraryFileUpload::make('preview')
-                    ->collection('preview')
-                    ->helperText('If not provided, the preview will be generated from the URL.')
-                    ->image(),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('preview')
+                        ->collection('preview')
+                        ->helperText('If not provided, the preview will be generated from the URL.')
+                        ->image(),
+                ),
                 Actions::make([
                     Action::make('regeneratePreview')
                         ->icon('heroicon-o-arrow-path')

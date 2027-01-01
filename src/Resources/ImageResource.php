@@ -24,6 +24,7 @@ use Tapp\FilamentLms\Models\Image;
 use Tapp\FilamentLms\Resources\ImageResource\Pages\CreateImage;
 use Tapp\FilamentLms\Resources\ImageResource\Pages\EditImage;
 use Tapp\FilamentLms\Resources\ImageResource\Pages\ListImages;
+use Tapp\FilamentLms\Support\MediaLibraryUpload;
 
 class ImageResource extends Resource
 {
@@ -64,10 +65,12 @@ class ImageResource extends Resource
             ->components([
                 TextInput::make('name')
                     ->required(),
-                SpatieMediaLibraryFileUpload::make('image')
-                    ->collection('image')
-                    ->image()
-                    ->required(),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('image')
+                        ->collection('image')
+                        ->image()
+                        ->required(),
+                ),
             ]);
     }
 

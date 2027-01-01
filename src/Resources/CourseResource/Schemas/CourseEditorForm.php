@@ -24,6 +24,7 @@ use Tapp\FilamentLms\Enums\CompletionMode;
 use Tapp\FilamentLms\Models\Course;
 use Tapp\FilamentLms\Services\CourseEvaluationService;
 use Tapp\FilamentLms\Support\CertificateBuilder;
+use Tapp\FilamentLms\Support\MediaLibraryUpload;
 
 final class CourseEditorForm
 {
@@ -187,11 +188,13 @@ final class CourseEditorForm
 
     public static function imageField(): SpatieMediaLibraryFileUpload
     {
-        return SpatieMediaLibraryFileUpload::make('image')
-            ->label(__('filament-lms::course-editor.fields.image.label'))
-            ->helperText(__('filament-lms::course-editor.fields.image.helper'))
-            ->collection('courses')
-            ->image();
+        return MediaLibraryUpload::constrain(
+            SpatieMediaLibraryFileUpload::make('image')
+                ->label(__('filament-lms::course-editor.fields.image.label'))
+                ->helperText(__('filament-lms::course-editor.fields.image.helper'))
+                ->collection('courses')
+                ->image(),
+        );
     }
 
     public static function descriptionField(): Textarea

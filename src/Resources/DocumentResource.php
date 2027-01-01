@@ -24,6 +24,7 @@ use Tapp\FilamentLms\Models\Document;
 use Tapp\FilamentLms\Resources\DocumentResource\Pages\CreateDocument;
 use Tapp\FilamentLms\Resources\DocumentResource\Pages\EditDocument;
 use Tapp\FilamentLms\Resources\DocumentResource\Pages\ListDocuments;
+use Tapp\FilamentLms\Support\MediaLibraryUpload;
 
 class DocumentResource extends Resource
 {
@@ -64,19 +65,23 @@ class DocumentResource extends Resource
             ->components([
                 TextInput::make('name')
                     ->required(),
-                SpatieMediaLibraryFileUpload::make('file')
-                    ->required(),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('file')
+                        ->required(),
+                ),
                 TextInput::make('media_name')
                     ->label('File Display Name')
                     ->helperText('Custom name for the uploaded file (optional). Leave empty to use original filename.')
                     ->visible(fn ($livewire) => $livewire->record && $livewire->record->exists)
                     ->dehydrated(false),
-                SpatieMediaLibraryFileUpload::make('preview')
-                    ->collection('preview')
-                    ->label('Custom Preview Image (optional)')
-                    ->image()
-                    ->maxFiles(1)
-                    ->helperText('If set, this image will be used as the document preview.'),
+                MediaLibraryUpload::constrain(
+                    SpatieMediaLibraryFileUpload::make('preview')
+                        ->collection('preview')
+                        ->label('Custom Preview Image (optional)')
+                        ->image()
+                        ->maxFiles(1)
+                        ->helperText('If set, this image will be used as the document preview.'),
+                ),
             ]);
     }
 

@@ -6,10 +6,10 @@
     <h1>{{ $user->name }}</h1>
     <p>{{ $dateEarned }}</p>
     <p>
-        This certificate recognizes your commitment to promoting inclusive and accessible reproductive healthcare as a valued participant in the Delaware Contraceptive Access Now training.
+        This certificate recognizes your commitment to promoting inclusive and accessible healthcare as a valued participant in the Example Health Network training.
     </p>
     <p>
-        <img src="{{ asset('/img/DE_DHSS-logo-red-wide.png') }}" />
+        <img src="{{ asset('/img/example-logo.png') }}" />
     </p>
 </div>
 </div>

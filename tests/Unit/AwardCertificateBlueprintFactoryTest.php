@@ -57,7 +57,7 @@ it('discovers configured awards after the award column is dropped', function () 
 
 it('extracts logos and copy from a custom award blade', function () {
     config(['filament-lms.awards' => [
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     publishAwardView('decan', 'custom-award.blade.php');
@@ -65,12 +65,12 @@ it('extracts logos and copy from a custom award blade', function () {
     $blueprint = app(AwardCertificateBlueprintFactory::class)->make('decan');
 
     expect($blueprint->key)->toBe('decan')
-        ->and($blueprint->label)->toBe('Delaware Contraceptive Access Network')
-        ->and($blueprint->templateName)->toBe('Delaware Contraceptive Access Network Certificate')
-        ->and($blueprint->logoPaths)->toBe(['/img/DE_DHSS-logo-red-wide.png'])
+        ->and($blueprint->label)->toBe('Example Health Network')
+        ->and($blueprint->templateName)->toBe('Example Health Network Certificate')
+        ->and($blueprint->logoPaths)->toBe(['/img/example-logo.png'])
         ->and($blueprint->certifyingLine)->toBe('AWARDED TO:')
         ->and($blueprint->completedLine)->toBe('')
-        ->and($blueprint->description)->toContain('Delaware Contraceptive Access Now')
+        ->and($blueprint->description)->toContain('Example Health Network')
         ->and($blueprint->includeCourseName)->toBeTrue()
         ->and($blueprint->includeSignatures)->toBeFalse()
         ->and($blueprint->border['style'])->toBe('gradient')

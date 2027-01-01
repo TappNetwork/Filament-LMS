@@ -37,12 +37,12 @@ it('creates a template per award and assigns untemplated courses', function () {
     config([
         'filament-lms.awards' => [
             'default' => 'Default',
-            'decan' => 'Delaware Contraceptive Access Network',
+            'decan' => 'Example Health Network',
         ],
     ]);
 
     publishAwardFixture('decan', 'custom-award.blade.php');
-    seedAwardLogo('img/DE_DHSS-logo-red-wide.png');
+    seedAwardLogo('img/example-logo.png');
     seedAwardLogo('img/header-green.jpg');
 
     $defaultCourse = Course::factory()->create([
@@ -76,7 +76,7 @@ it('creates a template per award and assigns untemplated courses', function () {
 
     $defaultTemplate = FakeCertificateTemplate::query()->where('name', 'Default Certificate')->first();
     $decanTemplate = FakeCertificateTemplate::query()
-        ->where('name', 'Delaware Contraceptive Access Network Certificate')
+        ->where('name', 'Example Health Network Certificate')
         ->first();
 
     expect($summary['templates_created'])->toBe(2)
@@ -103,7 +103,7 @@ it('creates a template per award and assigns untemplated courses', function () {
 
 it('is idempotent', function () {
     config(['filament-lms.awards' => [
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     publishAwardFixture('decan', 'custom-award.blade.php');
@@ -133,7 +133,7 @@ it('is idempotent', function () {
 
 it('does not write during a dry run', function () {
     config(['filament-lms.awards' => [
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     $course = Course::factory()->withoutCertificateTemplate()->create([
@@ -157,7 +157,7 @@ it('does not write during a dry run', function () {
 it('can migrate a single award key', function () {
     config(['filament-lms.awards' => [
         'default' => 'Default',
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     Course::factory()->withoutCertificateTemplate()->create([
@@ -185,11 +185,11 @@ it('can migrate a single award key', function () {
 
 it('does not reuse a same-named template from another token set', function () {
     config(['filament-lms.awards' => [
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     $foreign = FakeCertificateTemplate::query()->create([
-        'name' => 'Delaware Contraceptive Access Network Certificate',
+        'name' => 'Example Health Network Certificate',
         'token_set' => 'training',
         'layout' => ['elements' => []],
     ]);
@@ -206,7 +206,7 @@ it('does not reuse a same-named template from another token set', function () {
     );
 
     $migrated = FakeCertificateTemplate::query()
-        ->where('name', 'Delaware Contraceptive Access Network Certificate')
+        ->where('name', 'Example Health Network Certificate')
         ->where('token_set', 'course')
         ->first();
 
@@ -252,19 +252,19 @@ it('does not assign orphan courses to a default template from another token set'
 
 it('recreates layouts for matching token set templates when forced', function () {
     config(['filament-lms.awards' => [
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     publishAwardFixture('decan', 'custom-award.blade.php');
 
     $existing = FakeCertificateTemplate::query()->create([
-        'name' => 'Delaware Contraceptive Access Network Certificate',
+        'name' => 'Example Health Network Certificate',
         'token_set' => 'course',
         'layout' => ['elements' => []],
     ]);
 
     $foreign = FakeCertificateTemplate::query()->create([
-        'name' => 'Delaware Contraceptive Access Network Certificate',
+        'name' => 'Example Health Network Certificate',
         'token_set' => 'training',
         'layout' => ['elements' => []],
     ]);
@@ -298,13 +298,13 @@ it('recreates layouts for matching token set templates when forced', function ()
 
 it('refreshes migrated layouts when forced after the award column is dropped', function () {
     config(['filament-lms.awards' => [
-        'decan' => 'Delaware Contraceptive Access Network',
+        'decan' => 'Example Health Network',
     ]]);
 
     publishAwardFixture('decan', 'custom-award.blade.php');
 
     $existing = FakeCertificateTemplate::query()->create([
-        'name' => 'Delaware Contraceptive Access Network Certificate',
+        'name' => 'Example Health Network Certificate',
         'token_set' => 'course',
         'layout' => ['elements' => []],
     ]);
